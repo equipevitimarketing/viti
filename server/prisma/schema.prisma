@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model Usuario {
+  id         String     @id @default(cuid())
+  email      String     @unique
+  nome       String
+  senhaHash  String
+  criadoEm   DateTime   @default(now())
+  producoes  Producao[]
+}
+
+// Uma produção = uma rodada das 4 perguntas.
+model Producao {
+  id         String   @id @default(cuid())
+  titulo     String   @default("")
+  tema       String   @db.Text
+  publico    String   @db.Text
+  cta        String   @db.Text
+  material   String   @db.Text
+  // { blog: ["artigo"], instagram: ["carrossel","reels"], linkedin: [...], youtube: [...], tiktok: [...] }
+  formatos   Json
+  // Estratégia gerada primeiro (ângulo, mensagens, slug, palavra-chave) e usada por todas as peças.
+  estrategia Json?
+  status     String   @default("gerando") // gerando | revisao | aprovada | publicada | erro
+  criadoEm   DateTime @default(now())
+  usuarioId  String
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id])
+  pecas      Peca[]
+}
+
+// Cada peça tem versões; pedir ajuste cria uma versão nova.
+model Peca {
+  id          String   @id @default(cuid())
+  producaoId  String
+  producao    Producao @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+  tipo        String   // artigo | carrossel | legenda | video
+  rede        String?  // instagram | linkedin | youtube | tiktok | blog
+  versao      Int      @default(1)
+  status      String   @default("na_fila") // na_fila | gerando | pronta | aprovada | ajuste | erro | publicada
+  conteudo    Json?
+  pedidoAjuste String? @db.Text
+  erro        String?  @db.Text
+  atualizadoEm DateTime @updatedAt
+  criadoEm    DateTime @default(now())
+
+  @@index([producaoId, tipo, rede])
+}
