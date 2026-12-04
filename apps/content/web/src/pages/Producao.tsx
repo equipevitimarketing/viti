@@ -167,7 +167,7 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
           <div className="acoes">
             {painel === 'ajuste'
               ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
-              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => confirm(`${titulo}: deseja descartar a versão atual e refazer a peça do zero? A versão atual não poderá ser recuperada.`) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
             <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>
