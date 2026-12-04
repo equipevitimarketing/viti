@@ -12,6 +12,10 @@ model Usuario {
   email      String     @unique
   nome       String
   senhaHash  String
+  // root: dono do sistema, gerencia todos os usuários · admin: aprova, publica e cria editores · editor: cria produções e pede ajustes
+  papel      String     @default("editor")
+  ativo      Boolean    @default(true)
+  ultimoAcesso DateTime?
   criadoEm   DateTime   @default(now())
   producoes  Producao[]
 }

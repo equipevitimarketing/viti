@@ -16,7 +16,7 @@ export default function Login({ aoEntrar }: { aoEntrar: () => void }) {
   return (
     <div className="login">
       <form onSubmit={entrar} className="cartao">
-        <img src="/marca/logo-viti-fundo-escuro.png" alt="Vitimarketing" />
+        <div className="marca" style={{ padding: 0 }}><img src="/marca/viticontent-marca.svg" alt="" /><span className="nome">viti<b>CONTENT</b></span></div>
         <div><div className="eyebrow">VitiCONTENT</div><h1>Entrar no painel</h1></div>
         <input type="email" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
         <input type="password" placeholder="Senha" value={senha} onChange={(e) => setSenha(e.target.value)} required />

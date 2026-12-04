@@ -5,7 +5,7 @@ import { Slide } from '../components/Slide'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
-export default function ProducaoPagina() {
+export default function ProducaoPagina({ podeAprovar }: { podeAprovar: boolean }) {
   const { id } = useParams()
   const [p, setP] = useState<Producao | null>(null)
 
@@ -62,7 +62,7 @@ export default function ProducaoPagina() {
         </div>
       )}
 
-      {artigo && <CartaoPeca peca={artigo} titulo="Artigo do blog" aoMudar={carregar}>
+      {artigo && <CartaoPeca peca={artigo} titulo="Artigo do blog" aoMudar={carregar} podeAprovar={podeAprovar}>
         {(c) => (
           <div className="artigo">
             <h1>{c.titulo}</h1>
@@ -74,14 +74,14 @@ export default function ProducaoPagina() {
         )}
       </CartaoPeca>}
 
-      {carrossel && <CartaoPeca peca={carrossel} titulo="Carrossel" aoMudar={carregar}>
+      {carrossel && <CartaoPeca peca={carrossel} titulo="Carrossel" aoMudar={carregar} podeAprovar={podeAprovar}>
         {(c) => <div className="slides">{c.slides.map((s: any, i: number) => <Slide key={i} s={s} i={i} total={c.slides.length} />)}</div>}
       </CartaoPeca>}
 
       {legendas.length > 0 && (
         <div className="legendas peca">
           {legendas.map((l) => (
-            <CartaoPeca key={l.id} peca={l} titulo={`Legenda · ${NOME_REDE[l.rede ?? ''] ?? l.rede}`} aoMudar={carregar} compacto>
+            <CartaoPeca key={l.id} peca={l} titulo={`Legenda · ${NOME_REDE[l.rede ?? ''] ?? l.rede}`} aoMudar={carregar} podeAprovar={podeAprovar} compacto>
               {(c) => <EditorLegenda peca={l} conteudo={c} />}
             </CartaoPeca>
           ))}
@@ -108,8 +108,8 @@ export default function ProducaoPagina() {
   )
 }
 
-function CartaoPeca({ peca, titulo, aoMudar, children, compacto }: {
-  peca: Peca; titulo: string; aoMudar: () => void; children: (c: any) => React.ReactNode; compacto?: boolean
+function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: {
+  peca: Peca; titulo: string; aoMudar: () => void; children: (c: any) => React.ReactNode; compacto?: boolean; podeAprovar: boolean
 }) {
   const [ajustando, setAjustando] = useState(false)
   const [pedido, setPedido] = useState('')
@@ -134,10 +134,10 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto }: {
         {!andamento && peca.conteudo && (
           <div className="acoes">
             {peca.status === 'aprovada'
-              ? <button className="btn pequeno" disabled={ocupado} onClick={() => acao(`/api/pecas/${peca.id}/desaprovar`)}>Reabrir</button>
+              ? podeAprovar && <button className="btn pequeno" disabled={ocupado} onClick={() => acao(`/api/pecas/${peca.id}/desaprovar`)}>Reabrir</button>
               : <>
                   <button className="btn pequeno" disabled={ocupado} onClick={() => setAjustando((v) => !v)}>Pedir ajuste</button>
-                  <button className="btn pequeno ok" disabled={ocupado || !pronta} onClick={() => acao(`/api/pecas/${peca.id}/aprovar`)}>Aprovar</button>
+                  {podeAprovar && <button className="btn pequeno ok" disabled={ocupado || !pronta} onClick={() => acao(`/api/pecas/${peca.id}/aprovar`)}>Aprovar</button>}
                 </>}
           </div>
         )}
