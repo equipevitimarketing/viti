@@ -4,10 +4,10 @@ import { api, NOME_REDE, NOME_STATUS } from '../api'
 
 type Linha = { empresaNome?: string; agendadaPara: string | null; id: string; titulo: string; tema: string; status: string; criadoEm: string; formatos: Record<string, string[]> }
 
-export default function Producoes({ verCliente }: { verCliente: boolean }) {
+export default function Producoes({ verCliente, empresaId }: { verCliente: boolean; empresaId?: string }) {
   const [lista, setLista] = useState<Linha[] | null>(null)
   const ir = useNavigate()
-  useEffect(() => { api<Linha[]>('/api/producoes').then(setLista) }, [])
+  useEffect(() => { api<Linha[]>(`/api/producoes${empresaId ? `?empresaId=${empresaId}` : ''}`).then(setLista) }, [empresaId])
 
   return (
     <>

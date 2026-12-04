@@ -37,6 +37,8 @@ model Usuario {
   papelEmpresa String?   // dono · membro
   ativo        Boolean   @default(true)
   ultimoAcesso DateTime?
+  // Aparência do painel: escuro · claro · sistema
+  tema         String    @default("escuro")
   criadoEm     DateTime  @default(now())
 
   @@index([empresaId])

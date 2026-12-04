@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { api } from '../api'
 
 export type Empresa = {
@@ -7,7 +6,7 @@ export type Empresa = {
   linhaEditorial: { tom?: string; publico?: string; pilares?: string[]; ctaPadrao?: string; evitar?: string; hashtags?: string[] } | null
 }
 
-export default function Clientes({ podeCriar }: { podeCriar: boolean }) {
+export default function Clientes({ podeCriar, aoEntrar }: { podeCriar: boolean; aoEntrar: (e: { id: string; nome: string }) => void }) {
   const [lista, setLista] = useState<Empresa[]>([])
   const [nome, setNome] = useState('')
   const [site, setSite] = useState('')
@@ -26,14 +25,15 @@ export default function Clientes({ podeCriar }: { podeCriar: boolean }) {
       <div className="topo"><div><div className="eyebrow">Carteira</div><h1>Clientes</h1>
         <p className="sub">Cada cliente tem a própria linha editorial, os próprios usuários e só enxerga o que é dele.</p></div></div>
       <table className="tabela" style={{ marginBottom: 32 }}>
-        <thead><tr><th>Cliente</th><th className="some">Site</th><th className="some">Plano</th><th>Aprovação</th></tr></thead>
+        <thead><tr><th>Cliente</th><th className="some">Site</th><th className="some">Plano</th><th className="some">Aprovação</th><th></th></tr></thead>
         <tbody>
           {lista.map((e) => (
             <tr key={e.id} style={{ opacity: e.ativa ? 1 : 0.5 }}>
-              <td><Link to={`/clientes/${e.id}`}><strong>{e.nome}</strong></Link></td>
+              <td><strong>{e.nome}</strong></td>
               <td className="some" style={{ color: 'var(--texto-2)' }}>{e.site ?? '—'}</td>
               <td className="some" style={{ color: 'var(--texto-2)' }}>{e.plano}</td>
-              <td><span className={`chip ${e.aprovacao === 'direto' ? 'aprovada' : 'pronta'}`}>{e.aprovacao === 'direto' ? 'Publica direto' : 'Revisa antes'}</span></td>
+              <td className="some"><span className={`chip ${e.aprovacao === 'direto' ? 'aprovada' : 'pronta'}`}>{e.aprovacao === 'direto' ? 'Publica direto' : 'Revisa antes'}</span></td>
+              <td style={{ textAlign: 'right' }}>{e.ativa && <button className="btn pequeno" onClick={() => aoEntrar({ id: e.id, nome: e.nome })}>Entrar na conta</button>}</td>
             </tr>
           ))}
         </tbody>

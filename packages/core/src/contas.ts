@@ -81,7 +81,14 @@ export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?:
 
   app.get("/api/eu", { preHandler: exigeLogin }, async (req) => {
     const empresa = req.user.empresaId ? await coreDb.empresa.findUnique({ where: { id: req.user.empresaId } }) : null;
-    return { ...req.user, empresa: empresa && { id: empresa.id, nome: empresa.nome }, ...(opcoes.extrasEu?.() ?? {}) };
+    const u = await coreDb.usuario.findUnique({ where: { id: req.user.id }, select: { tema: true, email: true } });
+    return { ...req.user, ...u, empresa: empresa && { id: empresa.id, nome: empresa.nome }, ...(opcoes.extrasEu?.() ?? {}) };
+  });
+
+  app.patch("/api/eu", { preHandler: exigeLogin }, async (req) => {
+    const { tema, nome } = z.object({ tema: z.enum(["escuro", "claro", "sistema"]).optional(), nome: z.string().min(2).max(80).optional() }).parse(req.body);
+    await coreDb.usuario.update({ where: { id: req.user.id }, data: { tema, nome } });
+    return { ok: true };
   });
 
   app.post("/api/eu/senha", { preHandler: exigeLogin, config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (req, rep) => {

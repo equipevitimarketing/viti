@@ -38,6 +38,7 @@ const NovaProducao = z.object({
   material: z.string().default(""),
   formatos: z.record(z.string(), z.array(z.string())),
   agendadaPara: z.iso.datetime({ offset: true }).optional(),
+  respostaEmAudio: z.boolean().default(false),
 });
 
 app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
@@ -68,12 +69,17 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
 });
 
 app.get("/api/producoes", { preHandler: exigeLogin }, async (req) => {
-  const { empresaId } = req.query as { empresaId?: string };
+  const { empresaId, de, ate } = req.query as { empresaId?: string; de?: string; ate?: string };
+  // Cronograma: de/ate filtram pela data da produção (agendada ou, sem agenda, a de criação).
+  const periodo = de && ate ? (() => {
+    const ini = new Date(de), fim = new Date(ate);
+    return { OR: [{ agendadaPara: { gte: ini, lt: fim } }, { agendadaPara: null, criadoEm: { gte: ini, lt: fim } }] };
+  })() : {};
   const lista = await db.producao.findMany({
-    where: escopoEmpresa(req.user, empresaId),
+    where: { ...escopoEmpresa(req.user, empresaId), ...periodo },
     orderBy: { criadoEm: "desc" },
     take: 200,
-    select: { id: true, titulo: true, tema: true, status: true, criadoEm: true, agendadaPara: true, formatos: true, empresaId: true },
+    select: { id: true, titulo: true, tema: true, publico: true, status: true, criadoEm: true, agendadaPara: true, formatos: true, empresaId: true, pecas: { select: { id: true, tipo: true, rede: true, status: true } } },
   });
   const empresas = await coreDb.empresa.findMany({ where: { id: { in: [...new Set(lista.map((p) => p.empresaId))] } }, select: { id: true, nome: true } });
   const nome = Object.fromEntries(empresas.map((e) => [e.id, e.nome]));

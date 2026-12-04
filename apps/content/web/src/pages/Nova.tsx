@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Eu } from '../api'
 import type { Empresa } from './Clientes'
+import { CampoTexto } from '../components/Microfone'
 
 type Formatos = Record<string, { nome: string; formatos: Record<string, string>; ativo: boolean; motivo?: string }>
 
@@ -14,12 +15,19 @@ const PERGUNTAS = [
 
 const PADRAO: Record<string, string[]> = { blog: ['artigo'], instagram: ['carrossel'], linkedin: ['imagem'], youtube: [], tiktok: [] }
 
-export default function Nova({ eu }: { eu: Eu }) {
-  const equipe = eu.papel !== 'cliente'
+const hojeLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+
+export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome: string } | null }) {
+  // Com a conta de um cliente aberta, a produção é sempre desse cliente.
+  const equipe = eu.papel !== 'cliente' && !conta
+  const [params] = useSearchParams()
+  const diaPedido = params.get('data')
+  const agendarDia = !!diaPedido && diaPedido > hojeLocal()
   const [clientes, setClientes] = useState<Empresa[]>([])
-  const [empresaId, setEmpresaId] = useState(eu.empresaId ?? '')
-  const [quando, setQuando] = useState<'agora' | 'agendar'>('agora')
-  const [data, setData] = useState('')
+  const [empresaId, setEmpresaId] = useState(conta?.id ?? eu.empresaId ?? '')
+  const [quando, setQuando] = useState<'agora' | 'agendar'>(agendarDia ? 'agendar' : 'agora')
+  const [data, setData] = useState(agendarDia ? `${diaPedido}T09:00` : '')
+  const [usouAudio, setUsouAudio] = useState(false)
   const [formatos, setFormatos] = useState<Formatos | null>(null)
   const [r, setR] = useState({ tema: '', publico: '', cta: '', material: '' })
   const [escolha, setEscolha] = useState<Record<string, string[]>>(PADRAO)
@@ -43,7 +51,7 @@ export default function Nova({ eu }: { eu: Eu }) {
       agendadaPara = `${data.length === 16 ? data + ':00' : data}${sinal}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`
     }
     try {
-      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, empresaId: equipe ? empresaId : undefined } })
+      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, respostaEmAudio: usouAudio, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
       ir(`/producao/${id}`)
     }
     catch (x: any) { setErro(x.message); setEnviando(false) }
@@ -54,7 +62,7 @@ export default function Nova({ eu }: { eu: Eu }) {
   return (
     <form onSubmit={gerar}>
       <div className="topo">
-        <div><div className="eyebrow">Nova produção</div><h1>4 perguntas</h1><p className="sub">Responda e escolha os formatos. No dia escolhido o painel gera tudo e, se a revisão estiver ligada, para para você aprovar antes de publicar.</p></div>
+        <div><div className="eyebrow">Nova produção</div><h1>4 perguntas</h1><p className="sub">Responda escrevendo ou falando (botão Falar) e escolha os formatos. No dia escolhido o painel gera tudo e, se a revisão estiver ligada, para para você aprovar antes de publicar.</p></div>
       </div>
 
       <div className="cartao" style={{ marginBottom: 24, display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'end' }}>
@@ -64,7 +72,7 @@ export default function Nova({ eu }: { eu: Eu }) {
               {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </label>
-        ) : <div className="campo">Cliente<span style={{ fontWeight: 400 }}>{eu.empresa?.nome}</span></div>}
+        ) : <div className="campo">Cliente<span style={{ fontWeight: 400 }}>{conta?.nome ?? eu.empresa?.nome}</span></div>}
         <label className="campo">Quando produzir
           <select className="selecao" value={quando} onChange={(e) => setQuando(e.target.value as any)}>
             <option value="agora">Agora</option><option value="agendar">Escolher dia e hora</option>
@@ -80,8 +88,8 @@ export default function Nova({ eu }: { eu: Eu }) {
             <div>
               <label htmlFor={p.campo}>{p.titulo}</label>
               <div className="dica">{p.dica}</div>
-              <textarea id={p.campo} rows={p.campo === 'material' ? 6 : 2} value={r[p.campo]} required={p.campo !== 'material'}
-                onChange={(e) => setR({ ...r, [p.campo]: e.target.value })} />
+              <CampoTexto id={p.campo} rows={p.campo === 'material' ? 6 : 2} valor={r[p.campo]} required={p.campo !== 'material'}
+                aoMudar={(v) => setR((x) => ({ ...x, [p.campo]: v }))} aoUsarMic={() => setUsouAudio(true)} />
             </div>
           </div>
         ))}

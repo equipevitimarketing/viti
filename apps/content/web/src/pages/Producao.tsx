@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, NOME_REDE, NOME_STATUS, type Peca, type Producao } from '../api'
 import { Slide } from '../components/Slide'
+import { CampoTexto } from '../components/Microfone'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
-export default function ProducaoPagina() {
+export default function ProducaoPagina({ contaId }: { contaId?: string }) {
   const { id } = useParams()
   const [p, setP] = useState<Producao | null>(null)
 
@@ -21,6 +22,8 @@ export default function ProducaoPagina() {
   }, [gerando, carregar])
 
   if (!p) return null
+  if (contaId && p.empresa && p.empresa.id !== contaId)
+    return <div className="cartao vazio"><h2>Esta produção é de outro cliente</h2><p>Volte para a Viti para abrir produções de outras contas.</p></div>
   const podeAprovar = p.podeAprovar ?? false
 
   const pecasTexto = p.pecas.filter((x) => x.tipo !== 'video')
@@ -151,7 +154,7 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
 
       {ajustando && (
         <div className="ajuste">
-          <textarea rows={3} autoFocus placeholder="O que mudar? Ex.: deixe o gancho mais direto e tire o número do slide 3." value={pedido} onChange={(e) => setPedido(e.target.value)} />
+          <CampoTexto rows={3} autoFocus placeholder="O que mudar? Ex.: deixe o gancho mais direto e tire o número do slide 3." valor={pedido} aoMudar={setPedido} />
           <div className="acoes">
             <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
             <button className="btn pequeno" onClick={() => setAjustando(false)}>Cancelar</button>
