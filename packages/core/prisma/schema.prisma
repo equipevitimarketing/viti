@@ -25,6 +25,20 @@ model Empresa {
   usuarios   Usuario[]
 }
 
+// Planos de assinatura. Empresa.plano guarda o slug. 0 nos limites = sem limite.
+model Plano {
+  slug          String   @id
+  nome          String
+  precoCentavos Int      @default(0)
+  producoesMes  Int      @default(0)
+  usuarios      Int      @default(0)
+  // { identidade, video, publicacao, marcaAgencia } ligados ou não
+  recursos      Json?
+  ativo         Boolean  @default(true)
+  ordem         Int      @default(0)
+  criadoEm      DateTime @default(now())
+}
+
 model Usuario {
   id           String    @id @default(cuid())
   email        String    @unique

@@ -71,6 +71,15 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
   const empresa = await coreDb.empresa.findUnique({ where: { id: empresaId } });
   if (!empresa || !empresa.ativa) return rep.code(400).send({ erro: "Cliente inválido" });
 
+  // Limite de produções do plano no mês (0 = sem limite). Vale para o cliente; a equipe Viti passa.
+  if (!ehEquipe(req.user)) {
+    const plano = await coreDb.plano.findUnique({ where: { slug: empresa.plano } });
+    if (plano?.producoesMes) {
+      const usadas = await db.producao.count({ where: { empresaId, criadoEm: { gte: inicioDoMes() } } });
+      if (usadas >= plano.producoesMes) return rep.code(403).send({ erro: `Seu plano ${plano.nome} inclui ${plano.producoesMes} produções por mês e todas já foram usadas. Fale com a Viti para ampliar.` });
+    }
+  }
+
   const pecas = pecasParaFormatos(dados.formatos as Formatos);
   if (pecas.length === 0) return rep.code(400).send({ erro: "Escolha pelo menos um formato" });
 
@@ -185,6 +194,40 @@ app.delete("/api/anexos/:id", { preHandler: exigeLogin }, async (req, rep) => {
   await db.anexoProducao.delete({ where: { id: a.id } });
   if (a.caminho) await unlink(path.join(pastaProducao(a.producaoId), a.caminho)).catch(() => {});
   return { ok: true };
+});
+
+// --- Visão geral do root: contas, planos e uso do mês ---
+function inicioDoMes() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); }
+
+app.get("/api/admin/contas", { preHandler: exigeLogin }, async (req, rep) => {
+  if (!ehEquipe(req.user)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const [empresas, planos, usuarios] = await Promise.all([
+    coreDb.empresa.findMany({ orderBy: { nome: "asc" } }),
+    coreDb.plano.findMany({ orderBy: { ordem: "asc" } }),
+    coreDb.usuario.groupBy({ by: ["empresaId"], where: { papel: "cliente", ativo: true }, _count: true }),
+  ]);
+  const ini = inicioDoMes();
+  const [doMes, total, ultima] = await Promise.all([
+    db.producao.groupBy({ by: ["empresaId"], where: { criadoEm: { gte: ini } }, _count: true }),
+    db.producao.groupBy({ by: ["empresaId"], _count: true }),
+    db.producao.groupBy({ by: ["empresaId"], _max: { criadoEm: true } }),
+  ]);
+  const mapa = <T extends { empresaId: string | null }>(l: T[]) => new Map(l.map((x) => [x.empresaId, x]));
+  const mMes = mapa(doMes), mTotal = mapa(total), mUlt = mapa(ultima), mUsu = mapa(usuarios);
+  const planoDe = new Map(planos.map((p) => [p.slug, p]));
+  const contas = empresas.map((e) => ({
+    id: e.id, nome: e.nome, site: e.site, ativa: e.ativa, plano: e.plano, aprovacao: e.aprovacao, criadoEm: e.criadoEm,
+    producoesMes: mMes.get(e.id)?._count ?? 0, limiteMes: planoDe.get(e.plano)?.producoesMes ?? 0,
+    producoesTotal: mTotal.get(e.id)?._count ?? 0, ultimaProducao: mUlt.get(e.id)?._max.criadoEm ?? null,
+    usuarios: mUsu.get(e.id)?._count ?? 0,
+  }));
+  const ativas = contas.filter((c) => c.ativa);
+  const receita = ativas.reduce((s, c) => s + (planoDe.get(c.plano)?.precoCentavos ?? 0), 0);
+  return {
+    contas, planos,
+    resumo: { contasAtivas: ativas.length, producoesMes: contas.reduce((s, c) => s + c.producoesMes, 0), receitaMensalCentavos: receita,
+      perto: ativas.filter((c) => c.limiteMes && c.producoesMes >= c.limiteMes * 0.8).length },
+  };
 });
 
 // --- Modelo da IA por cliente (Configurações) ---

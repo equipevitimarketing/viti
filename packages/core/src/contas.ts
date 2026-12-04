@@ -99,6 +99,24 @@ export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?:
     return { ok: true };
   });
 
+  // --- Planos (root edita; equipe vê) ---
+  const Recursos = z.object({ identidade: z.boolean(), video: z.boolean(), publicacao: z.boolean(), marcaAgencia: z.boolean() }).partial();
+  const DadosPlano = z.object({
+    nome: z.string().trim().min(2), precoCentavos: z.number().int().min(0), producoesMes: z.number().int().min(0),
+    usuarios: z.number().int().min(0), recursos: Recursos.default({}), ativo: z.boolean().default(true), ordem: z.number().int().default(0),
+  });
+  app.get("/api/planos", { preHandler: exige("editor") }, async () => coreDb.plano.findMany({ orderBy: { ordem: "asc" } }));
+  app.post("/api/planos", { preHandler: exige("root") }, async (req, rep) => {
+    const d = DadosPlano.extend({ slug: z.string().optional() }).parse(req.body);
+    const slug = slugify(d.slug || d.nome);
+    if (await coreDb.plano.findUnique({ where: { slug } })) return rep.code(409).send({ erro: "Já existe um plano com esse nome" });
+    return coreDb.plano.create({ data: { ...d, slug } });
+  });
+  app.patch("/api/planos/:slug", { preHandler: exige("root") }, async (req) => {
+    const d = DadosPlano.partial().parse(req.body);
+    return coreDb.plano.update({ where: { slug: (req.params as { slug: string }).slug }, data: d });
+  });
+
   // --- Empresas (clientes) ---
   app.get("/api/empresas", { preHandler: exigeLogin }, async (req) =>
     coreDb.empresa.findMany({ where: ehEquipe(req.user) ? {} : { id: req.user.empresaId ?? "__" }, orderBy: { nome: "asc" } }),
@@ -127,6 +145,8 @@ export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?:
     const d = temNivel(req.user, "admin")
       ? base.extend({ nome: z.string().min(2).optional(), plano: z.string().optional(), ativa: z.boolean().optional() }).parse(req.body)
       : base.parse(req.body);
+    const planoNovo = (d as { plano?: string }).plano;
+    if (planoNovo && !(await coreDb.plano.findUnique({ where: { slug: planoNovo } }))) return rep.code(400).send({ erro: "Plano não existe" });
     return coreDb.empresa.update({ where: { id }, data: d });
   });
 

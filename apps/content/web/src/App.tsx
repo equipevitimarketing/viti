@@ -7,7 +7,8 @@ import Producoes from './pages/Producoes'
 import Nova from './pages/Nova'
 import ProducaoPagina from './pages/Producao'
 import Usuarios from './pages/Usuarios'
-import Clientes from './pages/Clientes'
+import Contas from './pages/Contas'
+import Planos from './pages/Planos'
 import Cliente from './pages/Cliente'
 import Cronograma from './pages/Cronograma'
 import Perfil from './pages/Perfil'
@@ -44,7 +45,7 @@ export default function App() {
 
   const sair = async () => { await api('/api/logout', { metodo: 'POST' }); gravarConta(null); setConta(null); setEu(null) }
   const entrarNaConta = (c: Conta) => { gravarConta(c); setConta(c); ir('/') }
-  const sairDaConta = () => { gravarConta(null); setConta(null); ir('/clientes') }
+  const sairDaConta = () => { gravarConta(null); setConta(null); ir('/') }
 
   const equipe = eu.papel !== 'cliente'
   const adminMais = eu.papel === 'root' || eu.papel === 'admin'
@@ -52,7 +53,8 @@ export default function App() {
   const naConta = equipe && !!conta
   // Empresa em foco: a conta aberta pela equipe ou a do próprio cliente.
   const empresaFoco = naConta ? conta!.id : equipe ? undefined : eu.empresaId ?? undefined
-  const verCliente = equipe && !naConta
+  // Equipe Viti fora de uma conta: só administração. Produzir e configurar é sempre dentro da conta.
+  const areaAdmin = equipe && !naConta
 
   return (
     <div className="casca">
@@ -65,13 +67,16 @@ export default function App() {
             <button className="sair-conta" onClick={sairDaConta}>← Voltar para a Viti</button>
           </div>
         )}
-        <NavLink to="/nova" className="nav">＋ Nova produção</NavLink>
-        <NavLink to="/" end className="nav">Produções</NavLink>
-        <NavLink to="/cronograma" className="nav">Cronograma</NavLink>
-        {naConta && <NavLink to="/configuracoes" className="nav">Configurações</NavLink>}
-        {!naConta && equipe && <NavLink to="/clientes" className="nav">Clientes</NavLink>}
-        {!naConta && adminMais && <NavLink to="/equipe" className="nav">Equipe Viti</NavLink>}
-        {dono && <NavLink to="/configuracoes" className="nav">Configurações</NavLink>}
+        {areaAdmin ? <>
+          <NavLink to="/" end className="nav">Contas</NavLink>
+          {adminMais && <NavLink to="/planos" className="nav">Planos</NavLink>}
+          {adminMais && <NavLink to="/equipe" className="nav">Equipe Viti</NavLink>}
+        </> : <>
+          <NavLink to="/nova" className="nav">＋ Nova produção</NavLink>
+          <NavLink to="/" end className="nav">Produções</NavLink>
+          <NavLink to="/cronograma" className="nav">Cronograma</NavLink>
+          {(naConta || dono) && <NavLink to="/configuracoes" className="nav">Configurações</NavLink>}
+        </>}
         <div className="rodape">
           <div className="papel">{eu.papel === 'cliente' ? `${eu.empresa?.nome ?? ''} · ${eu.papelEmpresa ?? ''}` : eu.papel}</div>
           <NavLink to="/perfil">{eu.nome}</NavLink> · <button onClick={sair}>sair</button>
@@ -86,14 +91,18 @@ export default function App() {
         )}
         {eu.demo && <div className="aviso-demo">Modo demonstração: sem a chave da API do Claude, o painel usa o conteúdo do Piloto 01 como exemplo.</div>}
         <Routes>
-          <Route path="/" element={<Producoes key={empresaFoco ?? 'todas'} verCliente={verCliente} empresaId={naConta ? empresaFoco : undefined} />} />
-          <Route path="/nova" element={<Nova key={empresaFoco ?? 'todas'} eu={eu} conta={naConta ? conta : null} />} />
-          <Route path="/producao/:id" element={<ProducaoPagina contaId={naConta ? conta!.id : undefined} />} />
-          <Route path="/cronograma" element={<Cronograma key={empresaFoco ?? 'todas'} empresaId={naConta ? empresaFoco : undefined} verCliente={verCliente} />} />
-          {naConta && <Route path="/configuracoes" element={<Cliente key={conta!.id} idFixo={conta!.id} eu={eu} />} />}
-          {dono && <Route path="/configuracoes" element={<Cliente idFixo={eu.empresaId!} eu={eu} />} />}
-          {!naConta && equipe && <Route path="/clientes" element={<Clientes podeCriar={adminMais} aoEntrar={entrarNaConta} />} />}
-          {!naConta && adminMais && <Route path="/equipe" element={<Usuarios meuPapel={eu.papel} meuId={eu.id} />} />}
+          {areaAdmin ? <>
+            <Route path="/" element={<Contas podeGerir={adminMais} aoEntrar={entrarNaConta} />} />
+            {adminMais && <Route path="/planos" element={<Planos podeEditar={eu.papel === 'root'} />} />}
+            {adminMais && <Route path="/equipe" element={<Usuarios meuPapel={eu.papel} meuId={eu.id} />} />}
+          </> : <>
+            <Route path="/" element={<Producoes key={empresaFoco ?? 'todas'} verCliente={false} empresaId={naConta ? empresaFoco : undefined} />} />
+            <Route path="/nova" element={<Nova key={empresaFoco ?? 'todas'} eu={eu} conta={naConta ? conta : null} />} />
+            <Route path="/producao/:id" element={<ProducaoPagina contaId={naConta ? conta!.id : undefined} />} />
+            <Route path="/cronograma" element={<Cronograma key={empresaFoco ?? 'todas'} empresaId={naConta ? empresaFoco : undefined} verCliente={false} />} />
+            {naConta && <Route path="/configuracoes" element={<Cliente key={conta!.id} idFixo={conta!.id} eu={eu} />} />}
+            {dono && <Route path="/configuracoes" element={<Cliente idFixo={eu.empresaId!} eu={eu} />} />}
+          </>}
           <Route path="/perfil" element={<Perfil eu={eu} aoMudar={setEu} />} />
           <Route path="/senha" element={<Navigate to="/perfil" />} />
           <Route path="*" element={<Navigate to="/" />} />

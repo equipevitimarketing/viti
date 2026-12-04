@@ -306,3 +306,17 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .ia-modelos > div { border: 1px solid var(--linha); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
 .ia-modelos small { color: var(--texto-3); }
 .ia-modelos p { color: var(--texto-2); margin-top: 4px; }
+
+/* Administração: contas e planos */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+.kpi { border: 1px solid var(--linha); border-radius: var(--raio); padding: 14px 16px; background: var(--cartao); display: grid; gap: 4px; }
+.kpi span { font-size: 12px; color: var(--texto-3); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+.kpi strong { font-size: 26px; font-weight: 600; letter-spacing: -.02em; }
+.uso { display: grid; gap: 4px; min-width: 110px; font-size: 13px; }
+.uso i { height: 4px; border-radius: 4px; background: var(--linha); overflow: hidden; display: block; }
+.uso b { display: block; height: 100%; }
+.planos { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.plano { display: grid; gap: 12px; align-content: start; }
+.plano-nome { font-size: 18px; font-weight: 600; }
+.plano-recursos { display: grid; gap: 6px; font-size: 13px; }
+.plano .acoes { justify-content: space-between; align-items: center; }
