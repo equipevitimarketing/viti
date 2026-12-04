@@ -38,3 +38,6 @@ Depois: `docker compose exec content npm run seed -w @viti/core -- email "Nome" 
 3. Produção automática: respostas em áudio, artigo no site do cliente, carrossel renderizado e postado
 4. Reels: roteiro, gravação do cliente, edição com Opus 5.5, publicação em Instagram, LinkedIn, TikTok e Shorts
 5. ADM e Dashboard no mesmo servidor
+
+## Recursos da VPS
+O `docker-compose.yml` dá prioridade ao painel e limita os workers. O render (carrossel e vídeo) roda um trabalho por vez, com teto de CPU e memória: com a VPS ocupada, o vídeo demora mais, mas o painel continua rápido. Os limites estão ajustados para caber numa NVMe 4 (2 vCPU, 4 GB); na NVMe 8 dá para subir o teto do render.

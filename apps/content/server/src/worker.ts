@@ -64,7 +64,7 @@ const worker = new Worker<TarefaGeracao>(
     if (job.data.etapa === "estrategia") return rodarEstrategia(job.data.producaoId);
     return rodarPeca(job.data.pecaId);
   },
-  { connection: conexao, concurrency: 4 },
+  { connection: conexao, concurrency: Number(process.env.GERACAO_CONCORRENCIA ?? 4) },
 );
 
 worker.on("failed", async (job, err) => {

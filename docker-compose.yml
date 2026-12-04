@@ -1,19 +1,46 @@
 # Para o Coolify ou para rodar local: docker compose up
 # Um MySQL com um banco por sistema: viti_core (login único e clientes) e viti_content.
 # O ADM e o Dashboard entram depois neste mesmo MySQL, cada um com o seu banco.
+#
+# Limites pensados para caber até numa VPS NVMe 4 (2 vCPU, 4 GB) sem o painel travar:
+# - o painel (content) tem prioridade de CPU (cpu_shares maior) e memória reservada;
+# - o worker de texto só espera a API do Claude, gasta pouca CPU;
+# - o render de vídeo/carrossel (fase 3/4) roda UM trabalho por vez, com teto de CPU e memória
+#   e prioridade baixa: se a VPS estiver ocupada, o vídeo demora mais, o painel não.
 services:
   content:
     build: .
     env_file: apps/content/server/.env
     ports: ["3000:3000"]
     depends_on: [mysql, redis]
+    restart: unless-stopped
+    cpu_shares: 2048
+    mem_limit: 512m
   content-worker:
     build: .
     env_file: apps/content/server/.env
+    environment:
+      GERACAO_CONCORRENCIA: "4"
     command: npm run worker -w server
     depends_on: [mysql, redis]
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 384m
+  # Entra na fase 3 (carrossel com Playwright) e na fase 4 (vídeo com ffmpeg).
+  # content-render:
+  #   build: .
+  #   env_file: apps/content/server/.env
+  #   environment:
+  #     RENDER_CONCORRENCIA: "1"   # um render por vez; o resto espera na fila
+  #   command: npm run render -w server
+  #   depends_on: [redis]
+  #   restart: unless-stopped
+  #   cpus: 1.0          # NVMe 4: no máximo 1 dos 2 vCPU. NVMe 8: pode subir para 2.5
+  #   mem_limit: 1536m   # NVMe 8: 3g
+  #   cpu_shares: 256    # cede a CPU para o painel quando os dois disputam
   mysql:
     image: mysql:8.4
+    command: ["--innodb-buffer-pool-size=512M", "--max-connections=80"]
     environment:
       MYSQL_USER: viti
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-troque}
@@ -21,9 +48,14 @@ services:
     volumes:
       - mysql:/var/lib/mysql
       - ./infra/mysql-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    mem_limit: 1g
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
     volumes: [redis:/data]
+    restart: unless-stopped
+    mem_limit: 128m
 volumes:
   mysql:
   redis:
