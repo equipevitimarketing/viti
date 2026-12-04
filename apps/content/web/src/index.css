@@ -253,3 +253,49 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .amostra.escuro { background: linear-gradient(90deg, #121418 30%, #0b0c0f 30%); }
 .amostra.claro { background: linear-gradient(90deg, #fff 30%, #f4f4f6 30%); }
 .amostra.sistema { background: linear-gradient(135deg, #0b0c0f 50%, #f4f4f6 50%); }
+
+/* Identidade da marca do cliente */
+.identidade { display: grid; gap: 16px; }
+.marca-envio { display: grid; gap: 12px; }
+.marca-papeis { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.ativo { background: var(--texto); color: var(--fundo); border-color: var(--texto); }
+.marca-solta { display: grid; gap: 4px; padding: 20px; border: 1.5px dashed var(--linha-forte); border-radius: var(--raio); cursor: pointer; text-align: center; color: var(--texto-2); font-size: 13px; }
+.marca-solta strong { color: var(--texto); font-size: 14px; }
+.marca-solta:hover { border-color: var(--vermelho); }
+.marca-solta.ocupado { opacity: .6; pointer-events: none; }
+.marca-texto { display: grid; gap: 8px; }
+.marca-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.marca-item { position: relative; border: 1px solid var(--linha); border-radius: 10px; overflow: hidden; background: var(--cartao-2); }
+.marca-item img, .marca-doc { width: 100%; height: 104px; object-fit: cover; display: grid; place-items: center; background: var(--fundo-2); font-weight: 700; letter-spacing: .1em; color: var(--texto-3); }
+.marca-item img { object-fit: contain; }
+.marca-nome { display: grid; gap: 2px; padding: 8px 10px; font-size: 13px; }
+.marca-nome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marca-nome small { color: var(--texto-3); font-size: 12px; }
+.marca-x { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; font-size: 16px; line-height: 1; }
+.guia { display: grid; gap: 12px; border-top: 1px solid var(--linha); padding-top: 16px; }
+.guia p { line-height: 1.5; }
+.guia ul { padding-left: 18px; display: grid; gap: 4px; color: var(--texto-2); }
+.guia-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.guia-grade p { color: var(--texto-2); font-size: 14px; margin-top: 4px; }
+.cores { display: flex; flex-wrap: wrap; gap: 10px; }
+.cor { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 10px 4px 4px; border: 1px solid var(--linha); border-radius: 999px; }
+.cor i { width: 22px; height: 22px; border-radius: 50%; outline-offset: 2px; }
+.cor small { color: var(--texto-3); }
+
+/* Situação de publicação na gaveta do cronograma */
+.situacao { border: 1px solid var(--linha); border-radius: 10px; padding: 12px; display: grid; gap: 8px; background: var(--fundo-2); }
+.situacao p { font-size: 13px; font-weight: 600; }
+.situacao.pendente p { color: var(--aviso); }
+.situacao.aprovada p { color: var(--azul); }
+.situacao.publicada p { color: var(--ok); }
+.situacao.erro p { color: var(--vermelho-claro); }
+.situacao-etapas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.situacao-etapa { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--texto-3); }
+.situacao-etapa i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
+.situacao-etapa small { font-weight: 500; opacity: .8; }
+.situacao-etapa.parcial { color: var(--aviso); }
+.situacao-etapa.parcial i { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.situacao-etapa.feita { color: var(--ok); }
+.situacao-etapa.feita i { background: currentColor; }
+.pub-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.chip.nao-pub { color: var(--texto-3); }

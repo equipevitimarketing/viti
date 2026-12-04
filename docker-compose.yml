@@ -12,6 +12,10 @@ services:
     build: .
     env_file: apps/content/server/.env
     expose: ["3000"]
+    environment:
+      DADOS_DIR: /dados
+    volumes:
+      - dados:/dados   # materiais de marca dos clientes (logo, fotos, PDFs)
     depends_on: [mysql, redis]
     restart: unless-stopped
     cpu_shares: 2048
@@ -21,6 +25,9 @@ services:
     env_file: apps/content/server/.env
     environment:
       GERACAO_CONCORRENCIA: "4"
+      DADOS_DIR: /dados
+    volumes:
+      - dados:/dados
     command: npm run worker -w server
     depends_on: [mysql, redis]
     restart: unless-stopped
@@ -69,3 +76,4 @@ volumes:
   mysql:
   redis:
   caddy:
+  dados:

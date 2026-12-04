@@ -14,6 +14,29 @@ const chave = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 const dataDe = (p: Item) => new Date(p.agendadaPara ?? p.criadoEm)
 const hora = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
+// Situação da produção no caminho até o ar: gerada → aprovada → publicada.
+function situacao(p: Item) {
+  const pecas = p.pecas.filter((x) => x.tipo !== 'video')
+  const n = pecas.length
+  const conta = (...st: string[]) => pecas.filter((x) => st.includes(x.status)).length
+  const geradas = conta('pronta', 'aprovada', 'publicada'), aprovadas = conta('aprovada', 'publicada'), publicadas = conta('publicada'), erros = conta('erro')
+  const etapas = [
+    { nome: 'Gerada', feitas: geradas },
+    { nome: 'Aprovada', feitas: aprovadas },
+    { nome: 'Publicada', feitas: publicadas },
+  ]
+  const texto =
+    p.status === 'agendada' ? `Ainda não começou. A geração roda às ${hora(dataDe(p))}.`
+    : erros ? `${erros} peça(s) com erro. Abra a produção para tentar de novo.`
+    : publicadas === n && n ? 'Tudo publicado.'
+    : publicadas ? `Publicada em parte: ${publicadas} de ${n} peças no ar.`
+    : aprovadas === n && n ? 'Aprovada e não publicada. Aguardando a publicação.'
+    : geradas === n && n ? `Não publicada. Aguardando aprovação (${aprovadas} de ${n} aprovadas).`
+    : 'Não publicada. A IA ainda está gerando as peças.'
+  const tom = erros ? 'erro' : publicadas === n && n ? 'publicada' : aprovadas === n && n ? 'aprovada' : 'pendente'
+  return { etapas, n, texto, tom }
+}
+
 export default function Cronograma({ empresaId, verCliente }: { empresaId?: string; verCliente: boolean }) {
   const hoje = new Date()
   const [mes, setMes] = useState(new Date(hoje.getFullYear(), hoje.getMonth(), 1))
@@ -109,16 +132,33 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
                     {p.agendadaPara ? `Produção agendada para ${hora(dataDe(p))}` : `Criada às ${hora(dataDe(p))}`}
                     {p.publico ? ` · ${p.publico}` : ''}
                   </div>
+                  {(() => {
+                    const st = situacao(p)
+                    return (
+                      <div className={`situacao ${st.tom}`}>
+                        <div className="situacao-etapas">
+                          {st.etapas.map((e) => (
+                            <div key={e.nome} className={`situacao-etapa${st.n && e.feitas === st.n ? ' feita' : e.feitas ? ' parcial' : ''}`}>
+                              <i />{e.nome}<small>{e.feitas}/{st.n}</small>
+                            </div>
+                          ))}
+                        </div>
+                        <p>{st.texto}</p>
+                      </div>
+                    )
+                  })()}
                   <div>
-                    <div className="rotulo" style={{ marginBottom: 4 }}>Publicação</div>
+                    <div className="rotulo" style={{ marginBottom: 4 }}>Peças</div>
                     <ul className="pub-lista">
                       {pecas.map((x) => (
                         <li key={x.id}><span>{NOME_TIPO[x.tipo] ?? x.tipo}{x.rede ? ` · ${NOME_REDE[x.rede] ?? x.rede}` : ''}</span>
-                          <span className={`chip ${x.status}`}>{NOME_STATUS[x.status] ?? x.status}</span></li>
+                          <span className="pub-chips"><span className={`chip ${x.status}`}>{NOME_STATUS[x.status] ?? x.status}</span>
+                            {x.status !== 'publicada' && <span className="chip nao-pub">Não publicada</span>}</span></li>
                       ))}
                       {legendas.map((x) => (
                         <li key={x.id}><span>Post · {NOME_REDE[x.rede ?? ''] ?? x.rede}</span>
-                          <span className={`chip ${x.status}`}>{NOME_STATUS[x.status] ?? x.status}</span></li>
+                          <span className="pub-chips"><span className={`chip ${x.status}`}>{NOME_STATUS[x.status] ?? x.status}</span>
+                            {x.status !== 'publicada' && <span className="chip nao-pub">Não publicada</span>}</span></li>
                       ))}
                       {p.pecas.length === 0 && <li><span className="sub">Nenhuma peça.</span></li>}
                     </ul>

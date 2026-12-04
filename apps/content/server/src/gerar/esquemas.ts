@@ -25,10 +25,14 @@ export const Slide = z.object({
   layout: z.enum(["capa", "afirmacao", "lista", "numero", "comparacao", "cta"]),
   eyebrow: z.string().describe("Rótulo curto acima do título, ex. '01 · O problema'"),
   titulo: z.string().describe("Até 9 palavras"),
-  texto: z.string().describe("Até 30 palavras; vazio se o layout não pedir"),
+  texto: z.string().describe("Até 45 palavras; vazio se o layout não pedir"),
   itens: z.array(z.string()).describe("Para lista/comparacao; vazio nos outros"),
   numero: z.string().describe("Para layout numero (ex. 'R$ 79 bi'); vazio nos outros"),
-  foto: z.enum(["nenhuma", "equipe-completa", "img-0509", "marketing-para-advogados", "msh00367", "msh00379"]),
+  destaque: z.string().describe("Frase de impacto curta (até 14 palavras) mostrada em bloco com barra de cor; vazio se não houver"),
+  foto: z.string().describe("Id de uma foto da lista de fotos disponíveis, ou 'nenhuma'"),
+  alinhamento: z.enum(["topo", "centro", "base"]).describe("Onde o bloco de texto fica na altura do slide"),
+  tamanhoTitulo: z.enum(["padrao", "grande"]),
+  fundo: z.enum(["escuro", "vinho", "claro"]).describe("Cor de fundo do slide"),
 });
 export const Carrossel = z.object({
   slides: z.array(Slide).describe("Exatamente 7 slides: capa, 5 de conteúdo, cta"),
@@ -41,3 +45,22 @@ export const Legenda = z.object({
   hashtags: z.array(z.string()).describe("sem o #"),
 });
 export type Legenda = z.infer<typeof Legenda>;
+
+// Guia aprendido dos materiais de marca do cliente.
+export const GuiaMarca = z.object({
+  resumo: z.string().describe("Quem é a marca e o que vende, em 2 a 3 frases"),
+  tomDeVoz: z.string().describe("Como a marca fala: pessoa do verbo, formalidade, ritmo, humor"),
+  publico: z.string(),
+  estruturaDosTextos: z.string().describe("Como os textos da marca abrem, desenvolvem e fecham"),
+  vocabularioUsar: z.array(z.string()).describe("Termos e expressões típicos da marca"),
+  vocabularioEvitar: z.array(z.string()),
+  frasesExemplo: z.array(z.string()).describe("3 a 6 frases tiradas do material que mostram a voz; só frases reais do material"),
+  estiloVisual: z.string().describe("Composição, fotos, ícones, densidade de texto, clima visual"),
+  cores: z.array(z.object({ nome: z.string(), hex: z.string().describe("#RRGGBB") })),
+  corDestaque: z.string().describe("Cor principal de destaque em #RRGGBB; use a da marca se aparecer nos materiais"),
+  fundoPreferido: z.enum(["escuro", "claro"]),
+  tipografia: z.string().describe("Fontes ou estilo de letra percebidos"),
+  regras: z.array(z.string()).describe("Faça e não faça, curtas e acionáveis"),
+  lacunas: z.string().describe("O que faltou no material para conhecer melhor a marca; vazio se nada"),
+});
+export type GuiaMarca = z.infer<typeof GuiaMarca>;

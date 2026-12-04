@@ -45,9 +45,39 @@ model Peca {
   status      String   @default("na_fila") // na_fila | gerando | pronta | aprovada | ajuste | erro | publicada
   conteudo    Json?
   pedidoAjuste String? @db.Text
+  // Histórico dos pedidos de ajuste: [{ versao, pedido, modo, em }]. O Claude vê todos, não só o último.
+  ajustes     Json?
+  // true = "Refazer": gera do zero com os comandos, sem partir da versão anterior.
+  refazer     Boolean  @default(false)
   erro        String?  @db.Text
   atualizadoEm DateTime @updatedAt
   criadoEm    DateTime @default(now())
 
   @@index([producaoId, tipo, rede])
+}
+
+// Identidade visual e de comunicação de cada cliente: arquivos, imagens e textos enviados.
+model MaterialMarca {
+  id        String   @id @default(cuid())
+  empresaId String
+  // logo | foto | referencia (post/peça de exemplo) | documento (manual, apresentação) | texto
+  papel     String
+  nome      String
+  mime      String   @default("text/plain")
+  tamanho   Int      @default(0)
+  // Arquivo no volume /dados/marca/<empresaId>/; vazio para texto colado.
+  caminho   String?
+  texto     String?  @db.MediumText
+  criadoEm  DateTime @default(now())
+
+  @@index([empresaId])
+}
+
+// O que o Claude aprendeu dos materiais: guia de marca usado em toda produção do cliente.
+model GuiaMarca {
+  empresaId    String   @id
+  status       String   @default("aprendendo") // aprendendo | pronto | erro
+  guia         Json?
+  erro         String?  @db.Text
+  atualizadoEm DateTime @updatedAt
 }

@@ -8,6 +8,7 @@ export const conexao = new IORedis(process.env.REDIS_URL ?? "redis://localhost:6
 // Uma tarefa por peça. "estrategia" roda primeiro e enfileira as outras.
 export type TarefaGeracao =
   | { etapa: "estrategia"; producaoId: string }
-  | { etapa: "peca"; pecaId: string };
+  | { etapa: "peca"; pecaId: string }
+  | { etapa: "marca"; empresaId: string };
 
 export const filaGeracao = new Queue<TarefaGeracao>("geracao", { connection: conexao });

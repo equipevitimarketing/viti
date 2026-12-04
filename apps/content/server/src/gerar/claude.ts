@@ -21,7 +21,9 @@ const SISTEMA = [
   { type: "text" as const, text: `${REGRAS}\n\n${REDES}`, cache_control: { type: "ephemeral" as const } },
 ];
 
-export async function gerarEstruturado<T extends z.ZodType>(esquema: T, pedido: string): Promise<z.infer<T>> {
+type Conteudo = string | Anthropic.Beta.BetaContentBlockParam[];
+
+export async function gerarEstruturado<T extends z.ZodType>(esquema: T, pedido: Conteudo): Promise<z.infer<T>> {
   const resposta = await claude().beta.messages.parse({
     model: MODELO,
     max_tokens: 16000,

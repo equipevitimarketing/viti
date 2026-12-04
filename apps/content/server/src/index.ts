@@ -2,11 +2,19 @@ import "dotenv/config";
 import Fastify, { type FastifyRequest } from "fastify";
 import helmet from "@fastify/helmet";
 import fstatic from "@fastify/static";
+import multipart from "@fastify/multipart";
+import { createReadStream } from "node:fs";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import mammoth from "mammoth";
 import { z } from "zod/v4";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe } from "@viti/core";
+import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
+import { IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca } from "./lib/marca.js";
+import type { Ajuste } from "./gerar/pedidos.js";
+import type { GuiaMarca } from "./gerar/esquemas.js";
 import { db } from "./lib/db.js";
 import { filaGeracao } from "./lib/fila.js";
 import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
@@ -15,6 +23,7 @@ import { modoDemo } from "./gerar/claude.js";
 
 const app = Fastify({ logger: { level: "info" }, trustProxy: true });
 await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:"] } } });
+await app.register(multipart, { limits: { fileSize: LIMITE_ARQUIVO, files: 10 } });
 await registrarContas(app, { extrasEu: () => ({ demo: modoDemo(), sistema: "content" }) });
 
 // Busca a produção já checando se quem pede pode ver esse cliente. Sem acesso = 404, para não revelar que existe.
@@ -90,7 +99,7 @@ app.get("/api/producoes/:id", { preHandler: exigeLogin }, async (req, rep) => {
   const p = await producaoDoPedido(req, (req.params as { id: string }).id);
   if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
   const empresa = await coreDb.empresa.findUnique({ where: { id: p.empresaId }, select: { id: true, nome: true, aprovacao: true } });
-  return { ...p, empresa, podeAprovar: podeAprovar(req.user, p.empresaId) };
+  return { ...p, empresa, podeAprovar: podeAprovar(req.user, p.empresaId), marca: await marcaVisual(p.empresaId) };
 });
 
 // --- Revisão de peças ---
@@ -121,14 +130,136 @@ app.post("/api/pecas/:id/desaprovar", { preHandler: exigeLogin }, async (req, re
   return nova;
 });
 
+// Pedido de ajuste ou "refazer do zero": guarda o histórico e põe a peça de volta na fila.
+async function novaVersao(pecaId: string, versao: number, historico: unknown, pedido: string, modo: Ajuste["modo"]) {
+  const ajustes = [...((historico as Ajuste[] | null) ?? []), { versao: versao + 1, pedido, modo, em: new Date().toISOString() }];
+  const nova = await db.peca.update({
+    where: { id: pecaId },
+    data: { status: "na_fila", pedidoAjuste: pedido || null, versao: versao + 1, refazer: modo === "refazer", ajustes },
+  });
+  await atualizarStatusProducao(nova.producaoId);
+  await filaGeracao.add("peca", { etapa: "peca", pecaId });
+  return nova;
+}
+
 app.post("/api/pecas/:id/ajuste", { preHandler: exigeLogin }, async (req, rep) => {
   const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
   if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
-  const { pedido } = z.object({ pedido: z.string().min(3) }).parse(req.body);
-  const nova = await db.peca.update({ where: { id: peca.id }, data: { status: "na_fila", pedidoAjuste: pedido, versao: peca.versao + 1 } });
-  await atualizarStatusProducao(peca.producaoId);
-  await filaGeracao.add("peca", { etapa: "peca", pecaId: peca.id });
-  return nova;
+  if (peca.status === "aprovada" || peca.status === "publicada") return rep.code(409).send({ erro: "Reabra a peça antes de pedir ajuste" });
+  const { pedido } = z.object({ pedido: z.string().trim().min(3) }).parse(req.body);
+  return novaVersao(peca.id, peca.versao, peca.ajustes, pedido, "ajuste");
+});
+
+// Descarta a peça atual e gera outra do zero, seguindo os comandos (opcionais).
+app.post("/api/pecas/:id/refazer", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
+  if (peca.status === "publicada") return rep.code(409).send({ erro: "Peça já publicada" });
+  if (peca.status === "aprovada" && !podeAprovar(req.user, peca.producao.empresaId))
+    return rep.code(403).send({ erro: "Só quem aprova pode refazer uma peça aprovada" });
+  const { comandos } = z.object({ comandos: z.string().trim().default("") }).parse(req.body ?? {});
+  return novaVersao(peca.id, peca.versao, peca.ajustes, comandos, "refazer");
+});
+
+// --- Identidade da marca do cliente ---
+// Vê: quem acessa o cliente. Altera: equipe Viti ou dono do cliente.
+const podeEditarMarca = (s: Sessao, empresaId: string) =>
+  ehEquipe(s) || (s.papel === "cliente" && s.papelEmpresa === "dono" && s.empresaId === empresaId);
+
+async function marcaVisual(empresaId: string) {
+  const [guia, logo] = await Promise.all([
+    db.guiaMarca.findUnique({ where: { empresaId } }),
+    db.materialMarca.findFirst({ where: { empresaId, papel: "logo" }, orderBy: { criadoEm: "desc" } }),
+  ]);
+  const g = guia?.status === "pronto" ? (guia.guia as GuiaMarca) : null;
+  const cor = g && /^#[0-9a-f]{6}$/i.test(g.corDestaque) ? g.corDestaque : null;
+  return { cor, logo: logo ? `/api/marca/materiais/${logo.id}/arquivo` : null };
+}
+
+const TIPOS_ACEITOS: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
+  ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".txt": "text/plain", ".md": "text/markdown",
+};
+
+app.get("/api/marca/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  const [materiais, guia] = await Promise.all([
+    db.materialMarca.findMany({ where: { empresaId }, orderBy: { criadoEm: "asc" }, select: { id: true, papel: true, nome: true, mime: true, tamanho: true, criadoEm: true, caminho: true } }),
+    db.guiaMarca.findUnique({ where: { empresaId } }),
+  ]);
+  return {
+    podeEditar: podeEditarMarca(req.user, empresaId),
+    materiais: materiais.map(({ caminho, ...m }) => ({ ...m, arquivo: caminho ? `/api/marca/materiais/${m.id}/arquivo` : null })),
+    guia,
+  };
+});
+
+app.post("/api/marca/:empresaId/arquivos", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const papelOk = z.enum(PAPEIS).safeParse((req.query as { papel?: string }).papel);
+  if (!papelOk.success) return rep.code(400).send({ erro: "Escolha o tipo do material" });
+  const papel = papelOk.data;
+  const pasta = pastaMarca(empresaId);
+  await mkdir(pasta, { recursive: true });
+  const salvos = [];
+  for await (const parte of req.files()) {
+    const ext = path.extname(parte.filename).toLowerCase();
+    const mime = TIPOS_ACEITOS[ext];
+    const dados = await parte.toBuffer();
+    if (!mime) return rep.code(400).send({ erro: `Formato não aceito: ${parte.filename}. Use PDF, DOCX, TXT, PNG, JPG ou WEBP.` });
+    if (IMAGENS.includes(mime) && dados.length > LIMITE_IMAGEM) return rep.code(400).send({ erro: `${parte.filename} passa de 5 MB. Reduza a imagem e envie de novo.` });
+    const nome = parte.filename.slice(0, 180);
+    if (mime.startsWith("text/") || ext === ".docx") {
+      // Texto e Word viram texto puro: é o que o Claude lê.
+      const texto = ext === ".docx" ? (await mammoth.extractRawText({ buffer: dados })).value : dados.toString("utf8");
+      salvos.push(await db.materialMarca.create({ data: { empresaId, papel, nome, mime, tamanho: dados.length, texto } }));
+    } else {
+      const caminho = `${randomUUID()}${ext}`;
+      await writeFile(path.join(pasta, caminho), dados);
+      salvos.push(await db.materialMarca.create({ data: { empresaId, papel, nome, mime, tamanho: dados.length, caminho } }));
+    }
+  }
+  return { enviados: salvos.length };
+});
+
+app.post("/api/marca/:empresaId/textos", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const d = z.object({ nome: z.string().trim().min(2).max(180), texto: z.string().trim().min(10).max(200_000) }).parse(req.body);
+  return db.materialMarca.create({ data: { empresaId, papel: "texto", nome: d.nome, tamanho: d.texto.length, texto: d.texto } });
+});
+
+async function materialDoPedido(req: FastifyRequest) {
+  const m = await db.materialMarca.findUnique({ where: { id: (req.params as { id: string }).id } });
+  return m && podeAcessarEmpresa(req.user, m.empresaId) ? m : null;
+}
+
+app.get("/api/marca/materiais/:id/arquivo", { preHandler: exigeLogin }, async (req, rep) => {
+  const m = await materialDoPedido(req);
+  if (!m?.caminho) return rep.code(404).send({ erro: "Arquivo não encontrado" });
+  rep.header("Content-Type", m.mime).header("Cache-Control", "private, max-age=86400");
+  return rep.send(createReadStream(path.join(pastaMarca(m.empresaId), m.caminho)));
+});
+
+app.delete("/api/marca/materiais/:id", { preHandler: exigeLogin }, async (req, rep) => {
+  const m = await materialDoPedido(req);
+  if (!m) return rep.code(404).send({ erro: "Material não encontrado" });
+  if (!podeEditarMarca(req.user, m.empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  await db.materialMarca.delete({ where: { id: m.id } });
+  if (m.caminho) await unlink(path.join(pastaMarca(m.empresaId), m.caminho)).catch(() => {});
+  return { ok: true };
+});
+
+app.post("/api/marca/:empresaId/aprender", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  if (!(await db.materialMarca.count({ where: { empresaId } }))) return rep.code(400).send({ erro: "Envie pelo menos um material antes" });
+  const guia = await db.guiaMarca.upsert({ where: { empresaId }, create: { empresaId, status: "aprendendo" }, update: { status: "aprendendo", erro: null } });
+  await filaGeracao.add("marca", { etapa: "marca", empresaId });
+  return guia;
 });
 
 // --- Painel (build do React) ---

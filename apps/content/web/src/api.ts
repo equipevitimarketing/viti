@@ -17,12 +17,13 @@ export async function api<T = any>(url: string, opcoes: { metodo?: string; corpo
 
 export type Peca = {
   id: string; tipo: 'artigo' | 'carrossel' | 'legenda' | 'video'; rede: string | null;
-  versao: number; status: string; conteudo: any; pedidoAjuste: string | null; erro: string | null;
+  versao: number; status: string; conteudo: any; pedidoAjuste: string | null; erro: string | null; refazer?: boolean;
 };
 export type Producao = {
   id: string; titulo: string; tema: string; publico: string; cta: string; material: string;
   formatos: Record<string, string[]>; estrategia: any; status: string; criadoEm: string; pecas: Peca[];
   agendadaPara: string | null; empresa?: { id: string; nome: string; aprovacao: string }; podeAprovar?: boolean;
+  marca?: { cor: string | null; logo: string | null };
 };
 
 export const NOME_REDE: Record<string, string> = {

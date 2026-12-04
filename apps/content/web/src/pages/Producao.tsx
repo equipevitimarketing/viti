@@ -80,14 +80,14 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
       </CartaoPeca>}
 
       {carrossel && <CartaoPeca peca={carrossel} titulo="Carrossel" aoMudar={carregar} podeAprovar={podeAprovar}>
-        {(c) => <div className="slides">{c.slides.map((s: any, i: number) => <Slide key={i} s={s} i={i} total={c.slides.length} />)}</div>}
+        {(c) => <div className="slides">{c.slides.map((s: any, i: number) => <Slide key={i} s={s} i={i} total={c.slides.length} marca={p.marca} />)}</div>}
       </CartaoPeca>}
 
       {legendas.length > 0 && (
         <div className="legendas peca">
           {legendas.map((l) => (
             <CartaoPeca key={l.id} peca={l} titulo={`Legenda · ${NOME_REDE[l.rede ?? ''] ?? l.rede}`} aoMudar={carregar} podeAprovar={podeAprovar} compacto>
-              {(c) => <EditorLegenda peca={l} conteudo={c} />}
+              {(c) => <EditorLegenda key={l.versao} peca={l} conteudo={c} />}
             </CartaoPeca>
           ))}
         </div>
@@ -116,16 +116,18 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
 function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: {
   peca: Peca; titulo: string; aoMudar: () => void; children: (c: any) => React.ReactNode; compacto?: boolean; podeAprovar: boolean
 }) {
-  const [ajustando, setAjustando] = useState(false)
+  // Painel aberto: "ajuste" (parte da versão atual) ou "refazer" (gera do zero com os comandos).
+  const [painel, setPainel] = useState<'ajuste' | 'refazer' | null>(null)
   const [pedido, setPedido] = useState('')
   const [ocupado, setOcupado] = useState(false)
 
   const acao = async (url: string, corpo?: unknown) => {
     setOcupado(true)
-    try { await api(url, { metodo: 'POST', corpo }); setAjustando(false); setPedido(''); aoMudar() } finally { setOcupado(false) }
+    try { await api(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); aoMudar() } finally { setOcupado(false) }
   }
 
   const pronta = peca.status === 'pronta'
+  const abrir = (qual: 'ajuste' | 'refazer') => setPainel((v) => (v === qual ? null : qual))
   const andamento = EM_ANDAMENTO.includes(peca.status)
 
   return (
@@ -138,26 +140,32 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
         </div>
         {!andamento && peca.conteudo && (
           <div className="acoes">
+            {(peca.status !== 'aprovada' || podeAprovar) &&
+              <button className="btn pequeno" disabled={ocupado} title="Descarta esta versão e cria outra do zero com os seus comandos" onClick={() => abrir('refazer')}>Refazer</button>}
             {peca.status === 'aprovada'
               ? podeAprovar && <button className="btn pequeno" disabled={ocupado} onClick={() => acao(`/api/pecas/${peca.id}/desaprovar`)}>Reabrir</button>
               : <>
-                  <button className="btn pequeno" disabled={ocupado} onClick={() => setAjustando((v) => !v)}>Pedir ajuste</button>
+                  <button className="btn pequeno" disabled={ocupado} onClick={() => abrir('ajuste')}>Pedir ajuste</button>
                   {podeAprovar && <button className="btn pequeno ok" disabled={ocupado || !pronta} onClick={() => acao(`/api/pecas/${peca.id}/aprovar`)}>Aprovar</button>}
                 </>}
           </div>
         )}
       </div>
 
-      {andamento && <div className="carregando">{peca.versao > 1 ? `Refazendo com o seu ajuste: “${peca.pedidoAjuste}”` : 'Gerando…'}</div>}
+      {andamento && <div className="carregando">{peca.versao === 1 ? 'Gerando…' : peca.refazer ? `Criando do zero${peca.pedidoAjuste ? `: “${peca.pedidoAjuste}”` : '…'}` : `Refazendo com o seu ajuste: “${peca.pedidoAjuste}”`}</div>}
       {peca.status === 'erro' && <div className="erro-msg">{peca.erro} <button className="btn pequeno" onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido: 'Tente de novo.' })}>Tentar de novo</button></div>}
       {!andamento && peca.conteudo && children(peca.conteudo)}
 
-      {ajustando && (
+      {painel && (
         <div className="ajuste">
-          <CampoTexto rows={3} autoFocus placeholder="O que mudar? Ex.: deixe o gancho mais direto e tire o número do slide 3." valor={pedido} aoMudar={setPedido} />
+          {painel === 'refazer' && <p className="sub" style={{ fontSize: 13 }}>A versão atual é descartada e a IA cria outra peça do zero. Escreva o que a nova precisa ter, ou deixe vazio para uma versão totalmente diferente.</p>}
+          <CampoTexto rows={3} autoFocus valor={pedido} aoMudar={setPedido}
+            placeholder={painel === 'refazer' ? 'Ex.: abra com uma história de cliente, use fundo claro e 2 fotos da equipe, menos texto por slide.' : 'O que mudar? Ex.: tire o espaço vazio dos slides 2 e 6, deixe o gancho mais direto.'} />
           <div className="acoes">
-            <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
-            <button className="btn pequeno" onClick={() => setAjustando(false)}>Cancelar</button>
+            {painel === 'ajuste'
+              ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
+            <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>
       )}
