@@ -12,7 +12,11 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
-import { IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca } from "./lib/marca.js";
+import { IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
+import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
+import { MODELO } from "./gerar/claude.js";
+import { pipeline } from "node:stream/promises";
+import { createWriteStream } from "node:fs";
 import type { Ajuste } from "./gerar/pedidos.js";
 import type { GuiaMarca } from "./gerar/esquemas.js";
 import { db } from "./lib/db.js";
@@ -23,7 +27,14 @@ import { modoDemo } from "./gerar/claude.js";
 
 const app = Fastify({ logger: { level: "info" }, trustProxy: true });
 await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:"] } } });
-await app.register(multipart, { limits: { fileSize: LIMITE_ARQUIVO, files: 10 } });
+// Vídeo bruto pode ser grande; os outros tipos têm limite próprio checado na rota.
+const LIMITE_VIDEO = 500 * 1024 * 1024;
+await app.register(multipart, { limits: { fileSize: LIMITE_VIDEO, files: 10 } });
+// Dado inválido vira 400 com mensagem curta, não 500.
+app.setErrorHandler((err, _req, rep) => {
+  if (err instanceof z.ZodError) return rep.code(400).send({ erro: "Dados inválidos: " + err.issues.map((i) => i.message).join("; ") });
+  return rep.send(err);
+});
 await registrarContas(app, { extrasEu: () => ({ demo: modoDemo(), sistema: "content" }) });
 
 // Busca a produção já checando se quem pede pode ver esse cliente. Sem acesso = 404, para não revelar que existe.
@@ -48,6 +59,9 @@ const NovaProducao = z.object({
   formatos: z.record(z.string(), z.array(z.string())),
   agendadaPara: z.iso.datetime({ offset: true }).optional(),
   respostaEmAudio: z.boolean().default(false),
+  instrucoes: z.string().trim().max(50_000).optional(),
+  // true = o painel ainda vai enviar anexos; a geração começa em /iniciar.
+  aguardarAnexos: z.boolean().default(false),
 });
 
 app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
@@ -62,7 +76,7 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
 
   const quando = dados.agendadaPara ? new Date(dados.agendadaPara) : null;
   const atraso = quando ? Math.max(0, quando.getTime() - Date.now()) : 0;
-  const { empresaId: _, agendadaPara: __, ...respostas } = dados;
+  const { empresaId: _, agendadaPara: __, aguardarAnexos, ...respostas } = dados;
   const producao = await db.producao.create({
     data: {
       ...respostas,
@@ -73,8 +87,125 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
       pecas: { create: pecas.map((p) => ({ ...p, status: p.tipo === "video" ? "aguardando_video" : "na_fila" })) },
     },
   });
-  await filaGeracao.add("estrategia", { etapa: "estrategia", producaoId: producao.id }, { delay: atraso, jobId: `estrategia-${producao.id}` });
+  if (!aguardarAnexos) await iniciarProducao(producao.id, atraso);
   return { id: producao.id };
+});
+
+async function iniciarProducao(producaoId: string, atraso: number) {
+  await filaGeracao.add("estrategia", { etapa: "estrategia", producaoId }, { delay: atraso, jobId: `estrategia-${producaoId}` });
+}
+
+// Começa a geração depois que os anexos subiram (jobId fixo: chamar duas vezes não duplica).
+app.post("/api/producoes/:id/iniciar", { preHandler: exigeLogin }, async (req, rep) => {
+  const p = await producaoDoPedido(req, (req.params as { id: string }).id);
+  if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
+  if (p.estrategia) return { ok: true };
+  await iniciarProducao(p.id, p.agendadaPara ? Math.max(0, p.agendadaPara.getTime() - Date.now()) : 0);
+  return { ok: true };
+});
+
+// --- Anexos da produção: mídias, referências e instruções que valem só para ela ---
+const PAPEIS_ANEXO = ["midia", "referencia", "instrucao"] as const;
+const VIDEOS: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm" };
+
+app.get("/api/producoes/:id/anexos", { preHandler: exigeLogin }, async (req, rep) => {
+  const p = await producaoDoPedido(req, (req.params as { id: string }).id);
+  if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
+  const lista = await db.anexoProducao.findMany({ where: { producaoId: p.id }, orderBy: { criadoEm: "asc" } });
+  return {
+    instrucoes: p.instrucoes ?? "",
+    anexos: lista.map(({ caminho, texto, ...a }) => ({ ...a, arquivo: caminho ? `/api/anexos/${a.id}/arquivo` : null, trecho: texto?.slice(0, 200) ?? null })),
+  };
+});
+
+app.patch("/api/producoes/:id/instrucoes", { preHandler: exigeLogin }, async (req, rep) => {
+  const p = await producaoDoPedido(req, (req.params as { id: string }).id);
+  if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
+  const { instrucoes } = z.object({ instrucoes: z.string().max(50_000) }).parse(req.body);
+  await db.producao.update({ where: { id: p.id }, data: { instrucoes: instrucoes.trim() || null } });
+  return { ok: true };
+});
+
+app.post("/api/producoes/:id/anexos", { preHandler: exigeLogin }, async (req, rep) => {
+  const p = await producaoDoPedido(req, (req.params as { id: string }).id);
+  if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
+  const papelOk = z.enum(PAPEIS_ANEXO).safeParse((req.query as { papel?: string }).papel);
+  if (!papelOk.success) return rep.code(400).send({ erro: "Escolha o tipo do anexo" });
+  const papel = papelOk.data;
+  const pasta = pastaProducao(p.id);
+  await mkdir(pasta, { recursive: true });
+  let enviados = 0;
+  for await (const parte of req.files()) {
+    const ext = path.extname(parte.filename).toLowerCase();
+    const nome = parte.filename.slice(0, 180);
+    const video = VIDEOS[ext];
+    if (video) {
+      // Vídeo vai direto para o disco, sem passar pela memória.
+      const caminho = `${randomUUID()}${ext}`;
+      await pipeline(parte.file, createWriteStream(path.join(pasta, caminho)));
+      if (parte.file.truncated) { await unlink(path.join(pasta, caminho)).catch(() => {}); return rep.code(400).send({ erro: `${parte.filename} passa de 500 MB.` }); }
+      await db.anexoProducao.create({ data: { producaoId: p.id, papel, nome, mime: video, tamanho: parte.file.bytesRead, caminho } });
+      enviados++; continue;
+    }
+    const mime = TIPOS_ACEITOS[ext];
+    if (!mime) return rep.code(400).send({ erro: `Formato não aceito: ${parte.filename}. Use imagem, vídeo (MP4, MOV), PDF, Word ou texto.` });
+    const dados = await parte.toBuffer();
+    if (dados.length > LIMITE_ARQUIVO) return rep.code(400).send({ erro: `${parte.filename} passa de 25 MB.` });
+    if (IMAGENS.includes(mime) && dados.length > LIMITE_IMAGEM) return rep.code(400).send({ erro: `${parte.filename} passa de 5 MB. Reduza a imagem e envie de novo.` });
+    if (mime.startsWith("text/") || ext === ".docx") {
+      const texto = ext === ".docx" ? (await mammoth.extractRawText({ buffer: dados })).value : dados.toString("utf8");
+      await db.anexoProducao.create({ data: { producaoId: p.id, papel, nome, mime, tamanho: dados.length, texto } });
+    } else {
+      const caminho = `${randomUUID()}${ext}`;
+      await writeFile(path.join(pasta, caminho), dados);
+      await db.anexoProducao.create({ data: { producaoId: p.id, papel, nome, mime, tamanho: dados.length, caminho } });
+    }
+    enviados++;
+  }
+  return { enviados };
+});
+
+async function anexoDoPedido(req: FastifyRequest) {
+  const a = await db.anexoProducao.findUnique({ where: { id: (req.params as { id: string }).id } });
+  if (!a) return null;
+  const p = await db.producao.findUnique({ where: { id: a.producaoId }, select: { empresaId: true } });
+  return p && podeAcessarEmpresa(req.user, p.empresaId) ? a : null;
+}
+
+app.get("/api/anexos/:id/arquivo", { preHandler: exigeLogin }, async (req, rep) => {
+  const a = await anexoDoPedido(req);
+  if (!a?.caminho) return rep.code(404).send({ erro: "Arquivo não encontrado" });
+  rep.header("Content-Type", a.mime).header("Cache-Control", "private, max-age=86400");
+  return rep.send(createReadStream(path.join(pastaProducao(a.producaoId), a.caminho)));
+});
+
+app.delete("/api/anexos/:id", { preHandler: exigeLogin }, async (req, rep) => {
+  const a = await anexoDoPedido(req);
+  if (!a) return rep.code(404).send({ erro: "Anexo não encontrado" });
+  await db.anexoProducao.delete({ where: { id: a.id } });
+  if (a.caminho) await unlink(path.join(pastaProducao(a.producaoId), a.caminho)).catch(() => {});
+  return { ok: true };
+});
+
+// --- Modelo da IA por cliente (Configurações) ---
+app.get("/api/ia/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  const c = await db.configIA.findUnique({ where: { empresaId } });
+  return {
+    modelos: MODELOS, padrao: MODELO, podeEditar: podeEditarMarca(req.user, empresaId),
+    texto: c?.modeloTexto ?? null, marca: c?.modeloMarca ?? null, video: c?.modeloVideo ?? null,
+  };
+});
+
+app.put("/api/ia/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const m = z.enum(IDS_MODELOS).nullable();
+  const d = z.object({ texto: m, marca: m, video: m }).parse(req.body);
+  const data = { modeloTexto: d.texto, modeloMarca: d.marca, modeloVideo: d.video };
+  await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
+  return { ok: true };
 });
 
 app.get("/api/producoes", { preHandler: exigeLogin }, async (req) => {

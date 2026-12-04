@@ -7,7 +7,13 @@ import { conexao, filaGeracao, type TarefaGeracao } from "./lib/fila.js";
 import { gerarEstruturado, modoDemo } from "./gerar/claude.js";
 import { Artigo, Carrossel, Estrategia, GuiaMarca, Legenda } from "./gerar/esquemas.js";
 import { PEDIDO_GUIA, pedidoEstrategia, pedidoPeca, type Ajuste, type Cliente } from "./gerar/pedidos.js";
-import { blocosDosMateriais, marcaParaGeracao } from "./lib/marca.js";
+import { anexosParaGeracao, blocosDosMateriais, marcaParaGeracao } from "./lib/marca.js";
+import { modeloPara } from "./lib/modelos.js";
+import type Anthropic from "@anthropic-ai/sdk";
+
+// Junta os anexos da produção (se houver) com o texto do pedido.
+const comAnexos = (blocos: Anthropic.Beta.BetaContentBlockParam[], pedido: string) =>
+  blocos.length ? [...blocos, { type: "text" as const, text: pedido }] : pedido;
 import { artigoDemo, carrosselDemo, estrategiaDemo, legendasDemo } from "./gerar/demo.js";
 
 const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +33,8 @@ async function rodarEstrategia(producaoId: string) {
     await pausa(1500);
     estrategia = estrategiaDemo;
   } else {
-    estrategia = await gerarEstruturado(Estrategia, pedidoEstrategia(cliente, p));
+    const anexos = await anexosParaGeracao(p.id, p.instrucoes);
+    estrategia = await gerarEstruturado(Estrategia, comAnexos(anexos.blocos, pedidoEstrategia(cliente, p)), await modeloPara(p.empresaId, "texto"));
   }
   await db.producao.update({ where: { id: p.id }, data: { estrategia, titulo: estrategia.titulo } });
   for (const peca of p.pecas) {
@@ -51,9 +58,11 @@ async function rodarPeca(pecaId: string) {
       : legendasDemo[peca.rede ?? "instagram"];
   } else {
     const ajustes = (peca.ajustes as Ajuste[] | null) ?? [];
-    const pedido = pedidoPeca(peca.tipo, peca.rede, cliente, p, estrategia, peca.conteudo, ajustes, peca.refazer);
+    const anexos = await anexosParaGeracao(p.id, p.instrucoes);
+    const comFotos = { ...cliente, fotos: [...(cliente.fotos ?? []), ...anexos.fotos] };
+    const pedido = pedidoPeca(peca.tipo, peca.rede, comFotos, p, estrategia, peca.conteudo, ajustes, peca.refazer);
     const esquema = peca.tipo === "artigo" ? Artigo : peca.tipo === "carrossel" ? Carrossel : Legenda;
-    conteudo = await gerarEstruturado(esquema, pedido);
+    conteudo = await gerarEstruturado(esquema, comAnexos(anexos.blocos, pedido), await modeloPara(p.empresaId, "texto"));
   }
 
   // Cliente em "publicar direto" não revisa: a peça já sai aprovada.
@@ -67,7 +76,7 @@ async function rodarPeca(pecaId: string) {
 async function rodarMarca(empresaId: string) {
   await db.guiaMarca.upsert({ where: { empresaId }, create: { empresaId, status: "aprendendo" }, update: { status: "aprendendo", erro: null } });
   if (modoDemo()) throw new Error("O aprendizado precisa da chave do Claude no servidor.");
-  const guia = await gerarEstruturado(GuiaMarca, await blocosDosMateriais(empresaId, PEDIDO_GUIA));
+  const guia = await gerarEstruturado(GuiaMarca, await blocosDosMateriais(empresaId, PEDIDO_GUIA), await modeloPara(empresaId, "marca"));
   await db.guiaMarca.update({ where: { empresaId }, data: { status: "pronto", guia } });
   console.log(`guia de marca de ${empresaId} pronto`);
 }

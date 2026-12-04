@@ -30,34 +30,51 @@ export async function marcaParaGeracao(empresaId: string): Promise<{ guia: GuiaM
   };
 }
 
-// Monta a mensagem para o Claude com todos os materiais: textos, PDFs e imagens.
-export async function blocosDosMateriais(empresaId: string, pedido: string) {
-  const materiais = await db.materialMarca.findMany({ where: { empresaId }, orderBy: { criadoEm: "asc" } });
+type Item = { papel: string; nome: string; mime: string; tamanho: number; caminho: string | null; texto: string | null };
+
+// Transforma materiais (textos, PDFs, imagens) em blocos de mensagem para o Claude. Vídeo não vai (o Claude não lê vídeo).
+export async function blocosDeArquivos(itens: Item[], pasta: string) {
   const blocos: Anthropic.Beta.BetaContentBlockParam[] = [];
   const deixados: string[] = [];
   let bytes = 0, imagens = 0;
-
-  for (const m of materiais) {
+  for (const m of itens) {
     const rotulo = `[${m.papel}] ${m.nome}`;
-    if (m.texto) {
-      blocos.push({ type: "text", text: `${rotulo}\n${m.texto.slice(0, 60_000)}` });
-      continue;
-    }
+    if (m.texto) { blocos.push({ type: "text", text: `${rotulo}\n${m.texto.slice(0, 60_000)}` }); continue; }
     if (!m.caminho) continue;
     const ehImagem = IMAGENS.includes(m.mime);
-    if ((ehImagem && imagens >= MAX_IMAGENS) || bytes + m.tamanho > LIMITE_ENVIO) { deixados.push(m.nome); continue; }
-    const dados = (await readFile(path.join(pastaMarca(empresaId), m.caminho))).toString("base64");
+    if (!ehImagem && m.mime !== "application/pdf") { blocos.push({ type: "text", text: `${rotulo} (arquivo de ${m.mime}, guardado para a edição; a IA não lê o conteúdo)` }); continue; }
+    if ((ehImagem && (imagens >= MAX_IMAGENS || m.tamanho > LIMITE_IMAGEM)) || bytes + m.tamanho > LIMITE_ENVIO) { deixados.push(m.nome); continue; }
+    const dados = (await readFile(path.join(pasta, m.caminho))).toString("base64");
     bytes += m.tamanho;
     blocos.push({ type: "text", text: rotulo });
-    if (ehImagem) {
-      imagens++;
-      blocos.push({ type: "image", source: { type: "base64", media_type: m.mime as "image/png", data: dados } });
-    } else if (m.mime === "application/pdf") {
-      blocos.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: dados }, title: m.nome });
-    }
+    if (ehImagem) { imagens++; blocos.push({ type: "image", source: { type: "base64", media_type: m.mime as "image/png", data: dados } }); }
+    else blocos.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: dados }, title: m.nome });
   }
-  if (!blocos.length) throw new Error("Envie pelo menos um material antes de pedir o aprendizado.");
-  const aviso = deixados.length ? `\n\n(Ficaram de fora por tamanho: ${deixados.join(", ")}.)` : "";
-  blocos.push({ type: "text", text: pedido + aviso });
+  if (deixados.length) blocos.push({ type: "text", text: `(Ficaram de fora por tamanho: ${deixados.join(", ")}.)` });
   return blocos;
+}
+
+// Monta a mensagem para o Claude com todos os materiais de marca.
+export async function blocosDosMateriais(empresaId: string, pedido: string) {
+  const materiais = await db.materialMarca.findMany({ where: { empresaId }, orderBy: { criadoEm: "asc" } });
+  const blocos = await blocosDeArquivos(materiais, pastaMarca(empresaId));
+  if (!blocos.length) throw new Error("Envie pelo menos um material antes de pedir o aprendizado.");
+  blocos.push({ type: "text", text: pedido });
+  return blocos;
+}
+
+// --- Anexos de uma produção ---
+export const pastaProducao = (producaoId: string) => path.join(DADOS_DIR, "producoes", producaoId);
+
+// Blocos dos anexos da produção (vão antes do pedido) e as fotos dela que podem entrar nos slides.
+export async function anexosParaGeracao(producaoId: string, instrucoes: string | null) {
+  const anexos = await db.anexoProducao.findMany({ where: { producaoId }, orderBy: { criadoEm: "asc" } });
+  const fotos = anexos.filter((a) => a.papel === "midia" && IMAGENS.includes(a.mime)).map((a) => ({ id: `a-${a.id}`, nome: `${a.nome} (enviada nesta produção)` }));
+  if (!anexos.length && !instrucoes) return { blocos: [] as Anthropic.Beta.BetaContentBlockParam[], fotos };
+  const blocos: Anthropic.Beta.BetaContentBlockParam[] = [{
+    type: "text",
+    text: `MATERIAL DESTA PRODUÇÃO. Foi enviado para esta produção especificamente e vale acima do padrão do cliente quando os dois divergirem.${instrucoes ? `\n\nInstruções desta produção:\n${instrucoes}` : ""}`,
+  }];
+  blocos.push(...(await blocosDeArquivos(anexos, pastaProducao(producaoId))));
+  return { blocos, fotos };
 }

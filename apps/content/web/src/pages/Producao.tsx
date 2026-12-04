@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { api, NOME_REDE, NOME_STATUS, type Peca, type Producao } from '../api'
 import { Slide } from '../components/Slide'
 import { CampoTexto } from '../components/Microfone'
+import AnexosProducao from '../components/Anexos'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
@@ -66,6 +67,8 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
           </div>
         </div>
       )}
+
+      <AnexosProducao producaoId={p.id} />
 
       {artigo && <CartaoPeca peca={artigo} titulo="Artigo do blog" aoMudar={carregar} podeAprovar={podeAprovar}>
         {(c) => (

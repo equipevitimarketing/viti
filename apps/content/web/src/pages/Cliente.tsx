@@ -5,6 +5,7 @@ import type { Empresa } from './Clientes'
 import Usuarios from './Usuarios'
 import { CampoTexto } from '../components/Microfone'
 import Marca from '../components/Marca'
+import ConfigIA from '../components/ConfigIA'
 
 // Linha editorial, aprovação e usuários de um cliente. O dono do cliente vê esta mesma tela para a própria empresa.
 export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: string; papel: string } }) {
@@ -48,6 +49,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
         <div className="acoes"><button className="btn primario">Salvar</button>{msg && <span className="rotulo">{msg}</span>}</div>
       </form>
       <Marca empresaId={id} />
+      <ConfigIA empresaId={id} />
       <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />
     </>
   )

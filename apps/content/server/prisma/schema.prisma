@@ -28,6 +28,8 @@ model Producao {
   // Dia escolhido pelo cliente; vazio = produzir agora.
   agendadaPara DateTime?
   respostaEmAudio Boolean @default(false)
+  // Instruções só desta produção (briefing extra, "skill" colada). Valem acima do padrão do cliente.
+  instrucoes String? @db.Text
   criadoEm   DateTime @default(now())
   pecas      Peca[]
 
@@ -79,5 +81,30 @@ model GuiaMarca {
   status       String   @default("aprendendo") // aprendendo | pronto | erro
   guia         Json?
   erro         String?  @db.Text
+  atualizadoEm DateTime @updatedAt
+}
+
+// Arquivos e textos que valem só para uma produção: mídias, referências e instruções.
+model AnexoProducao {
+  id         String   @id @default(cuid())
+  producaoId String
+  // midia (foto/vídeo para usar na peça) | referencia (exemplo de estilo) | instrucao (texto/skill)
+  papel      String
+  nome       String
+  mime       String   @default("text/plain")
+  tamanho    Int      @default(0)
+  caminho    String?
+  texto      String?  @db.MediumText
+  criadoEm   DateTime @default(now())
+
+  @@index([producaoId])
+}
+
+// Modelo do Claude por etapa, por cliente. Vazio = padrão do servidor.
+model ConfigIA {
+  empresaId    String   @id
+  modeloTexto  String?
+  modeloMarca  String?
+  modeloVideo  String?
   atualizadoEm DateTime @updatedAt
 }

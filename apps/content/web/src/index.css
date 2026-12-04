@@ -299,3 +299,10 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .situacao-etapa.feita i { background: currentColor; }
 .pub-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .chip.nao-pub { color: var(--texto-3); }
+.marca-item video { width: 100%; height: 104px; object-fit: cover; background: #000; display: block; }
+.ia-etapas { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.ia-etapas small { font-size: 12px; font-weight: 400; }
+.ia-modelos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.ia-modelos > div { border: 1px solid var(--linha); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.ia-modelos small { color: var(--texto-3); }
+.ia-modelos p { color: var(--texto-2); margin-top: 4px; }

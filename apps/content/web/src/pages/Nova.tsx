@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type Eu } from '../api'
 import type { Empresa } from './Clientes'
 import { CampoTexto } from '../components/Microfone'
+import { SoltarArquivos, enviarAnexos, PAPEIS_ANEXO } from '../components/Anexos'
 
 type Formatos = Record<string, { nome: string; formatos: Record<string, string>; ativo: boolean; motivo?: string }>
 
@@ -33,6 +34,10 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   const [escolha, setEscolha] = useState<Record<string, string[]>>(PADRAO)
   const [erro, setErro] = useState('')
   const [enviando, setEnviando] = useState(false)
+  // Material só desta produção: arquivos esperando o envio e instruções.
+  const [papelAnexo, setPapelAnexo] = useState('midia')
+  const [pendentes, setPendentes] = useState<{ papel: string; arquivo: File }[]>([])
+  const [instrucoes, setInstrucoes] = useState('')
   const ir = useNavigate()
 
   useEffect(() => { api<Formatos>('/api/formatos').then(setFormatos) }, [])
@@ -51,7 +56,16 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
       agendadaPara = `${data.length === 16 ? data + ':00' : data}${sinal}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`
     }
     try {
-      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, respostaEmAudio: usouAudio, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
+      const aguardarAnexos = pendentes.length > 0
+      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
+      if (aguardarAnexos) {
+        try {
+          for (const { id: papel } of PAPEIS_ANEXO) {
+            const fs = pendentes.filter((x) => x.papel === papel).map((x) => x.arquivo)
+            if (fs.length) await enviarAnexos(id, papel, fs)
+          }
+        } finally { await api(`/api/producoes/${id}/iniciar`, { metodo: 'POST', corpo: {} }) }
+      }
       ir(`/producao/${id}`)
     }
     catch (x: any) { setErro(x.message); setEnviando(false) }
@@ -93,6 +107,19 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="cartao identidade" style={{ marginBottom: 24 }}>
+        <div><h2 style={{ marginBottom: 4 }}>Material desta produção <span className="sub" style={{ fontSize: 14, fontWeight: 400 }}>(opcional)</span></h2>
+          <p className="sub" style={{ fontSize: 14 }}>Sem nada aqui, as peças seguem a identidade do cliente. O que você enviar vale só para esta produção e passa na frente do padrão.</p></div>
+        <label className="campo">Instruções para esta produção
+          <CampoTexto rows={3} valor={instrucoes} aoMudar={setInstrucoes} placeholder="Ex.: Reels com cortes rápidos e números na tela, usar a foto enviada na capa, tom mais provocativo." />
+        </label>
+        <SoltarArquivos papel={papelAnexo} setPapel={setPapelAnexo} aoEscolher={(fs) => setPendentes((l) => [...l, ...fs.map((arquivo) => ({ papel: papelAnexo, arquivo }))])} ocupado={enviando} />
+        {pendentes.length > 0 && <ul className="pub-lista">{pendentes.map((x, k) => (
+          <li key={k}><span>{x.arquivo.name}</span><span className="pub-chips"><span className="chip">{PAPEIS_ANEXO.find((p) => p.id === x.papel)?.nome}</span>
+            <button type="button" className="marca-x" style={{ position: 'static' }} onClick={() => setPendentes((l) => l.filter((_, j) => j !== k))}>×</button></span></li>
+        ))}</ul>}
       </div>
 
       <div className="cartao" style={{ marginBottom: 24 }}>

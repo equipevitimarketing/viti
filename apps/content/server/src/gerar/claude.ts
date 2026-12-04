@@ -23,9 +23,9 @@ const SISTEMA = [
 
 type Conteudo = string | Anthropic.Beta.BetaContentBlockParam[];
 
-export async function gerarEstruturado<T extends z.ZodType>(esquema: T, pedido: Conteudo): Promise<z.infer<T>> {
+export async function gerarEstruturado<T extends z.ZodType>(esquema: T, pedido: Conteudo, modelo = MODELO): Promise<z.infer<T>> {
   const resposta = await claude().beta.messages.parse({
-    model: MODELO,
+    model: modelo,
     max_tokens: 16000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",

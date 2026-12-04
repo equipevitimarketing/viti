@@ -9,7 +9,7 @@ export type DadosSlide = {
 export type MarcaSlide = { cor: string | null; logo: string | null }
 
 const urlFoto = (foto: string) =>
-  !foto || foto === 'nenhuma' ? null : foto.startsWith('m-') ? `/api/marca/materiais/${foto.slice(2)}/arquivo` : `/fotos/${foto}.jpg`
+  !foto || foto === 'nenhuma' ? null : foto.startsWith('a-') ? `/api/anexos/${foto.slice(2)}/arquivo` : foto.startsWith('m-') ? `/api/marca/materiais/${foto.slice(2)}/arquivo` : `/fotos/${foto}.jpg`
 
 export function Slide({ s, i, total, largura = 260, marca }: { s: DadosSlide; i: number; total: number; largura?: number; marca?: MarcaSlide }) {
   const escala = largura / 1080
