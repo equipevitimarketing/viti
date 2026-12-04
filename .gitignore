@@ -1,4 +1,5 @@
 node_modules
 dist
 .env
-server/src/generated
+dump.rdb
+**/src/generated

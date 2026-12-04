@@ -1,23 +1,26 @@
 # Para o Coolify ou para rodar local: docker compose up
+# Um MySQL com um banco por sistema: viti_core (login único e clientes) e viti_content.
+# O ADM e o Dashboard entram depois neste mesmo MySQL, cada um com o seu banco.
 services:
-  app:
+  content:
     build: .
-    env_file: server/.env
+    env_file: apps/content/server/.env
     ports: ["3000:3000"]
     depends_on: [mysql, redis]
-  worker:
+  content-worker:
     build: .
-    env_file: server/.env
-    command: npm run worker
+    env_file: apps/content/server/.env
+    command: npm run worker -w server
     depends_on: [mysql, redis]
   mysql:
     image: mysql:8.4
     environment:
-      MYSQL_DATABASE: viticontent
       MYSQL_USER: viti
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-troque}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-troque-root}
-    volumes: [mysql:/var/lib/mysql]
+    volumes:
+      - mysql:/var/lib/mysql
+      - ./infra/mysql-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
   redis:
     image: redis:7-alpine
     volumes: [redis:/data]

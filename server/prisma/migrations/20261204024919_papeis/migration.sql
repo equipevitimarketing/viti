@@ -1,4 +1,0 @@
--- AlterTable
-ALTER TABLE `Usuario` ADD COLUMN `ativo` BOOLEAN NOT NULL DEFAULT true,
-    ADD COLUMN `papel` VARCHAR(191) NOT NULL DEFAULT 'editor',
-    ADD COLUMN `ultimoAcesso` DATETIME(3) NULL;

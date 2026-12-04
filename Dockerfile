@@ -1,12 +1,14 @@
+# Uma imagem para o VitiCONTENT: roda a API (padrão) ou o worker (command: npm run worker -w server).
 FROM node:22-slim
 WORKDIR /app
-COPY server/package*.json server/
-COPY web/package*.json web/
-RUN cd server && npm ci && cd ../web && npm ci
+COPY package.json package-lock.json ./
+COPY packages/core/package.json packages/core/
+COPY apps/content/server/package.json apps/content/server/
+COPY apps/content/web/package.json apps/content/web/
+RUN npm ci
 COPY . .
-RUN cd web && npm run build && cd ../server && npx prisma generate
-WORKDIR /app/server
+RUN npm run db:generate && npm run build
 ENV NODE_ENV=production
 EXPOSE 3000
-# O mesmo container roda a API (padrão) ou o worker (command: npm run worker)
-CMD ["sh", "-c", "npx prisma migrate deploy && npm start"]
+# Migra os dois bancos (Viti Contas e VitiCONTENT) e sobe a API.
+CMD ["sh", "-c", "npm run db:migrate -w @viti/core && npm run db:migrate -w server && npm start -w server"]

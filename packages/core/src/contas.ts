@@ -1,0 +1,170 @@
+// Viti Contas: login único da Viti. Cada sistema (content, dashboard, adm) registra este plugin
+// com o mesmo JWT_SECRET e COOKIE_DOMAIN=.vitimarketing.com.br, e a sessão vale em todos.
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import cookie from "@fastify/cookie";
+import jwt from "@fastify/jwt";
+import rateLimit from "@fastify/rate-limit";
+import bcrypt from "bcryptjs";
+import { z } from "zod/v4";
+import { coreDb } from "./db.js";
+import { ehEquipe, temNivel, type Papel, type PapelEmpresa, type Sessao } from "./perfis.js";
+
+declare module "@fastify/jwt" {
+  interface FastifyJWT { payload: { id: string }; user: Sessao }
+}
+
+const COOKIE = "viti_sessao";
+const opcoesCookie = () => ({
+  httpOnly: true,
+  sameSite: "lax" as const,
+  path: "/",
+  secure: process.env.NODE_ENV === "production",
+  domain: process.env.COOKIE_DOMAIN || undefined,
+});
+
+export type Guarda = (req: FastifyRequest, rep: FastifyReply) => Promise<unknown>;
+
+// Confere o token e relê o usuário a cada pedido: desativar ou trocar o perfil vale na hora.
+export const exigeLogin: Guarda = async (req, rep) => {
+  try { await req.jwtVerify(); } catch { return rep.code(401).send({ erro: "Faça login" }); }
+  const u = await coreDb.usuario.findUnique({ where: { id: (req.user as any).id }, include: { empresa: true } });
+  if (!u || !u.ativo || (u.empresa && !u.empresa.ativa)) {
+    rep.clearCookie(COOKIE, opcoesCookie());
+    return rep.code(401).send({ erro: "Acesso desativado" });
+  }
+  req.user = { id: u.id, nome: u.nome, papel: u.papel as Papel, empresaId: u.empresaId, papelEmpresa: u.papelEmpresa as PapelEmpresa | null };
+};
+
+export const exige = (minimo: Papel): Guarda[] => [
+  exigeLogin,
+  async (req, rep) => { if (!temNivel(req.user, minimo)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" }); },
+];
+
+const Linha = z.object({
+  tom: z.string().default(""),
+  publico: z.string().default(""),
+  pilares: z.array(z.string()).default([]),
+  ctaPadrao: z.string().default(""),
+  evitar: z.string().default(""),
+  hashtags: z.array(z.string()).default([]),
+  corPrincipal: z.string().default("#E8112B"),
+}).partial();
+
+const slugify = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+const camposUsuario = { id: true, email: true, nome: true, papel: true, empresaId: true, papelEmpresa: true, ativo: true, ultimoAcesso: true, criadoEm: true };
+
+// Quem pode criar/alterar quem.
+function podeGerirUsuario(eu: Sessao, alvo: { papel: string; empresaId: string | null }) {
+  if (eu.papel === "root") return true;
+  if (eu.papel === "admin") return alvo.papel === "editor" || alvo.papel === "cliente";
+  if (eu.papel === "cliente" && eu.papelEmpresa === "dono") return alvo.papel === "cliente" && alvo.empresaId === eu.empresaId;
+  return false;
+}
+
+export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?: () => Record<string, unknown> } = {}) {
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+  await app.register(jwt, { secret: process.env.JWT_SECRET!, cookie: { cookieName: COOKIE, signed: false } });
+
+  // --- Sessão ---
+  app.post("/api/login", { config: { rateLimit: { max: 8, timeWindow: "15 minutes" } } }, async (req, rep) => {
+    const { email, senha } = z.object({ email: z.string(), senha: z.string() }).parse(req.body);
+    const u = await coreDb.usuario.findUnique({ where: { email: email.toLowerCase().trim() }, include: { empresa: true } });
+    if (!u || !u.ativo || (u.empresa && !u.empresa.ativa) || !(await bcrypt.compare(senha, u.senhaHash)))
+      return rep.code(401).send({ erro: "E-mail ou senha incorretos" });
+    await coreDb.usuario.update({ where: { id: u.id }, data: { ultimoAcesso: new Date() } });
+    rep.setCookie(COOKIE, app.jwt.sign({ id: u.id }, { expiresIn: "14d" }), { ...opcoesCookie(), maxAge: 14 * 86400 });
+    return { nome: u.nome };
+  });
+
+  app.post("/api/logout", async (_req, rep) => { rep.clearCookie(COOKIE, opcoesCookie()); return { ok: true }; });
+
+  app.get("/api/eu", { preHandler: exigeLogin }, async (req) => {
+    const empresa = req.user.empresaId ? await coreDb.empresa.findUnique({ where: { id: req.user.empresaId } }) : null;
+    return { ...req.user, empresa: empresa && { id: empresa.id, nome: empresa.nome }, ...(opcoes.extrasEu?.() ?? {}) };
+  });
+
+  app.post("/api/eu/senha", { preHandler: exigeLogin, config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } }, async (req, rep) => {
+    const { atual, nova } = z.object({ atual: z.string(), nova: z.string().min(10) }).parse(req.body);
+    const u = await coreDb.usuario.findUniqueOrThrow({ where: { id: req.user.id } });
+    if (!(await bcrypt.compare(atual, u.senhaHash))) return rep.code(400).send({ erro: "Senha atual incorreta" });
+    await coreDb.usuario.update({ where: { id: u.id }, data: { senhaHash: await bcrypt.hash(nova, 12) } });
+    return { ok: true };
+  });
+
+  // --- Empresas (clientes) ---
+  app.get("/api/empresas", { preHandler: exigeLogin }, async (req) =>
+    coreDb.empresa.findMany({ where: ehEquipe(req.user) ? {} : { id: req.user.empresaId ?? "__" }, orderBy: { nome: "asc" } }),
+  );
+
+  app.get("/api/empresas/:id", { preHandler: exigeLogin }, async (req, rep) => {
+    const { id } = req.params as { id: string };
+    if (!ehEquipe(req.user) && req.user.empresaId !== id) return rep.code(404).send({ erro: "Cliente não encontrado" });
+    const e = await coreDb.empresa.findUnique({ where: { id } });
+    return e ?? rep.code(404).send({ erro: "Cliente não encontrado" });
+  });
+
+  app.post("/api/empresas", { preHandler: exige("admin") }, async (req, rep) => {
+    const d = z.object({ nome: z.string().min(2), site: z.string().optional(), plano: z.string().optional(), linhaEditorial: Linha.optional() }).parse(req.body);
+    const slug = slugify(d.nome);
+    if (await coreDb.empresa.findUnique({ where: { slug } })) return rep.code(409).send({ erro: "Já existe um cliente com esse nome" });
+    return coreDb.empresa.create({ data: { ...d, slug } });
+  });
+
+  // Equipe admin+ altera tudo; o dono do cliente altera a linha editorial, o site e a aprovação.
+  app.patch("/api/empresas/:id", { preHandler: exigeLogin }, async (req, rep) => {
+    const { id } = req.params as { id: string };
+    const ehDono = req.user.papel === "cliente" && req.user.papelEmpresa === "dono" && req.user.empresaId === id;
+    if (!temNivel(req.user, "admin") && !ehDono) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+    const base = z.object({ site: z.string().optional(), aprovacao: z.enum(["revisar", "direto"]).optional(), linhaEditorial: Linha.optional() });
+    const d = temNivel(req.user, "admin")
+      ? base.extend({ nome: z.string().min(2).optional(), plano: z.string().optional(), ativa: z.boolean().optional() }).parse(req.body)
+      : base.parse(req.body);
+    return coreDb.empresa.update({ where: { id }, data: d });
+  });
+
+  // --- Usuários ---
+  app.get("/api/usuarios", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.query as { empresaId?: string };
+    if (temNivel(req.user, "admin"))
+      return coreDb.usuario.findMany({ where: empresaId ? { empresaId } : {}, select: camposUsuario, orderBy: { criadoEm: "asc" } });
+    if (req.user.papel === "cliente" && req.user.papelEmpresa === "dono")
+      return coreDb.usuario.findMany({ where: { empresaId: req.user.empresaId }, select: camposUsuario, orderBy: { criadoEm: "asc" } });
+    return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  });
+
+  app.post("/api/usuarios", { preHandler: exigeLogin }, async (req, rep) => {
+    const d = z.object({
+      email: z.email(), nome: z.string().min(2), senha: z.string().min(10),
+      papel: z.enum(["root", "admin", "editor", "cliente"]),
+      empresaId: z.string().optional(), papelEmpresa: z.enum(["dono", "membro"]).optional(),
+    }).parse(req.body);
+    // O dono do cliente só cria gente da própria empresa.
+    if (req.user.papel === "cliente") { d.papel = "cliente"; d.empresaId = req.user.empresaId ?? undefined; }
+    if (d.papel === "cliente" && (!d.empresaId || !d.papelEmpresa)) return rep.code(400).send({ erro: "Usuário de cliente precisa de empresa e papel (dono ou membro)" });
+    if (d.papel !== "cliente") { d.empresaId = undefined; d.papelEmpresa = undefined; }
+    if (!podeGerirUsuario(req.user, { papel: d.papel, empresaId: d.empresaId ?? null })) return rep.code(403).send({ erro: "Seu perfil não pode criar esse usuário" });
+    if (await coreDb.usuario.findUnique({ where: { email: d.email.toLowerCase() } })) return rep.code(409).send({ erro: "Já existe um usuário com esse e-mail" });
+    const { senha, ...resto } = d;
+    return coreDb.usuario.create({ data: { ...resto, email: d.email.toLowerCase(), senhaHash: await bcrypt.hash(senha, 12) }, select: camposUsuario });
+  });
+
+  app.patch("/api/usuarios/:id", { preHandler: exigeLogin }, async (req, rep) => {
+    const { id } = req.params as { id: string };
+    const d = z.object({
+      papel: z.enum(["root", "admin", "editor", "cliente"]).optional(), papelEmpresa: z.enum(["dono", "membro"]).optional(),
+      ativo: z.boolean().optional(), senha: z.string().min(10).optional(), nome: z.string().min(2).optional(),
+    }).parse(req.body);
+    const alvo = await coreDb.usuario.findUniqueOrThrow({ where: { id } });
+    if (alvo.id === req.user.id) return rep.code(400).send({ erro: "Para mudar a própria conta, use Trocar senha" });
+    const novoPapel = d.papel ?? alvo.papel;
+    if (!podeGerirUsuario(req.user, alvo) || !podeGerirUsuario(req.user, { papel: novoPapel, empresaId: alvo.empresaId }))
+      return rep.code(403).send({ erro: "Seu perfil não pode alterar esse usuário" });
+    if ((novoPapel === "cliente") !== (alvo.papel === "cliente")) return rep.code(400).send({ erro: "Não dá para transformar equipe em cliente ou o contrário" });
+    if (alvo.papel === "root" && (d.ativo === false || novoPapel !== "root")) {
+      if ((await coreDb.usuario.count({ where: { papel: "root", ativo: true } })) <= 1) return rep.code(409).send({ erro: "Precisa existir pelo menos um root ativo" });
+    }
+    const { senha, ...resto } = d;
+    return coreDb.usuario.update({ where: { id }, data: { ...resto, senhaHash: senha ? await bcrypt.hash(senha, 12) : undefined }, select: camposUsuario });
+  });
+}

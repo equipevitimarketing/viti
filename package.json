@@ -1,0 +1,9 @@
+{
+  "name": "viti",
+  "private": true,
+  "workspaces": ["packages/*", "apps/content/server", "apps/content/web"],
+  "scripts": {
+    "build": "npm run build -w web",
+    "db:generate": "npm run db:generate -w @viti/core && npm run db:generate -w server"
+  }
+}

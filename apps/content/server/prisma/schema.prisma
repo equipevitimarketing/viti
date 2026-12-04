@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// Banco do VitiCONTENT. Clientes e usuários ficam no banco core (pacote @viti/core).
+
+// Uma produção = uma rodada das 4 perguntas.
+model Producao {
+  id         String   @id @default(cuid())
+  titulo     String   @default("")
+  tema       String   @db.Text
+  publico    String   @db.Text
+  cta        String   @db.Text
+  material   String   @db.Text
+  // { blog: ["artigo"], instagram: ["carrossel","reels"], linkedin: [...], youtube: [...], tiktok: [...] }
+  formatos   Json
+  // Estratégia gerada primeiro (ângulo, mensagens, slug, palavra-chave) e usada por todas as peças.
+  estrategia Json?
+  status     String   @default("gerando") // agendada | gerando | revisao | aprovada | publicada | erro
+  // Cliente dono da produção (Empresa no banco core). Todo acesso filtra por este campo.
+  empresaId  String
+  criadoPorId String
+  // Dia escolhido pelo cliente; vazio = produzir agora.
+  agendadaPara DateTime?
+  respostaEmAudio Boolean @default(false)
+  criadoEm   DateTime @default(now())
+  pecas      Peca[]
+
+  @@index([empresaId, criadoEm])
+}
+
+// Cada peça tem versões; pedir ajuste cria uma versão nova.
+model Peca {
+  id          String   @id @default(cuid())
+  producaoId  String
+  producao    Producao @relation(fields: [producaoId], references: [id], onDelete: Cascade)
+  tipo        String   // artigo | carrossel | legenda | video
+  rede        String?  // instagram | linkedin | youtube | tiktok | blog
+  versao      Int      @default(1)
+  status      String   @default("na_fila") // na_fila | gerando | pronta | aprovada | ajuste | erro | publicada
+  conteudo    Json?
+  pedidoAjuste String? @db.Text
+  erro        String?  @db.Text
+  atualizadoEm DateTime @updatedAt
+  criadoEm    DateTime @default(now())
+
+  @@index([producaoId, tipo, rede])
+}
