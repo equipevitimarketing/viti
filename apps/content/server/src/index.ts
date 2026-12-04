@@ -13,7 +13,7 @@ import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { modoDemo } from "./gerar/claude.js";
 
-const app = Fastify({ logger: { level: "info" } });
+const app = Fastify({ logger: { level: "info" }, trustProxy: true });
 await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:"] } } });
 await registrarContas(app, { extrasEu: () => ({ demo: modoDemo(), sistema: "content" }) });
 

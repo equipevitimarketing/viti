@@ -1,0 +1,8 @@
+# HTTPS automático (Let's Encrypt) para cada sistema Viti.
+content.vitimarketing.com.br {
+	encode zstd gzip
+	reverse_proxy content:3000
+}
+# adm.vitimarketing.com.br {
+# 	reverse_proxy adm:3000
+# }

@@ -11,7 +11,7 @@ services:
   content:
     build: .
     env_file: apps/content/server/.env
-    ports: ["3000:3000"]
+    expose: ["3000"]
     depends_on: [mysql, redis]
     restart: unless-stopped
     cpu_shares: 2048
@@ -38,6 +38,15 @@ services:
   #   cpus: 1.0          # NVMe 4: no máximo 1 dos 2 vCPU. NVMe 8: pode subir para 2.5
   #   mem_limit: 1536m   # NVMe 8: 3g
   #   cpu_shares: 256    # cede a CPU para o painel quando os dois disputam
+  caddy:
+    image: caddy:2.8
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [content]
+    restart: unless-stopped
+    mem_limit: 128m
   mysql:
     image: mysql:8.4
     command: ["--innodb-buffer-pool-size=512M", "--max-connections=80"]
@@ -59,3 +68,4 @@ services:
 volumes:
   mysql:
   redis:
+  caddy:
