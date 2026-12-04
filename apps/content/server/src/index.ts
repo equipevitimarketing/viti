@@ -130,7 +130,12 @@ const aqui = path.dirname(fileURLToPath(import.meta.url));
 const web = path.join(aqui, "../../web/dist");
 if (existsSync(web)) {
   await app.register(fstatic, { root: web });
-  app.setNotFoundHandler((req, rep) => (req.url.startsWith("/api") ? rep.code(404).send({ erro: "Não encontrado" }) : rep.sendFile("index.html")));
+  // Só rotas da tela (GET, sem extensão, fora de /api e de pontos ocultos) caem no index.html; o resto é 404.
+  app.setNotFoundHandler((req, rep) => {
+    const caminho = req.url.split("?")[0];
+    const ehTela = req.method === "GET" && !caminho.startsWith("/api") && !/\/\.|\.[a-z0-9]+$/i.test(caminho);
+    return ehTela ? rep.sendFile("index.html") : rep.code(404).send({ erro: "Não encontrado" });
+  });
 }
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });
