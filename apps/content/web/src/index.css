@@ -320,3 +320,26 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .plano-nome { font-size: 18px; font-weight: 600; }
 .plano-recursos { display: grid; gap: 6px; font-size: 13px; }
 .plano .acoes { justify-content: space-between; align-items: center; }
+
+/* Configuração em passos */
+.passos-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.passo-nav { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--linha); background: transparent; color: var(--texto-2); border-radius: 999px; padding: 6px 14px 6px 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.passo-nav.atual { color: var(--texto); border-color: var(--vermelho); background: rgba(232,17,43,.12); }
+.passo-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--cartao-2); border: 1px solid var(--linha-forte); font-size: 12px; }
+.passo-nav.atual .passo-n { background: var(--vermelho); border-color: var(--vermelho); color: #fff; }
+.passo { margin-bottom: 12px; }
+.passo-cab { display: flex; align-items: center; gap: 14px; width: 100%; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; padding: 0; }
+.passo-cab h2 { margin: 0; }
+.passo-cab .passo-n { width: 32px; height: 32px; font-size: 14px; flex: none; }
+.passo.aberto .passo-cab .passo-n { background: var(--vermelho); border-color: var(--vermelho); color: #fff; }
+.passo-cab .sub { margin: 2px 0 0; font-size: 13px; }
+.passo-corpo { margin-top: 20px; display: grid; gap: 14px; }
+.passo-corpo > .cartao { padding: 0; border: 0; background: none; }
+.redes-marcar { display: flex; flex-wrap: wrap; gap: 8px; }
+.rede-opcao { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--linha-forte); border-radius: 999px; padding: 8px 14px; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--texto-2); }
+.rede-opcao input { accent-color: var(--vermelho); }
+.rede-opcao.ativa { color: var(--texto); border-color: var(--vermelho); background: rgba(232,17,43,.1); }
+.rede-bloco { border: 1px solid var(--linha); border-radius: var(--raio); padding: 16px; background: var(--cartao-2); }
+.rede-num { font-size: 12px; font-weight: 700; color: var(--texto-3); margin-right: 4px; }
+.insights { display: grid; gap: 10px; border-top: 1px solid var(--linha); padding-top: 12px; }
+.insights-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }

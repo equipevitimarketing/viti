@@ -4,6 +4,7 @@ import { api, NOME_REDE, NOME_STATUS, type Peca, type Producao } from '../api'
 import { Slide } from '../components/Slide'
 import { CampoTexto } from '../components/Microfone'
 import AnexosProducao from '../components/Anexos'
+import InsightsPeca from '../components/Insights'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
@@ -164,6 +165,7 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
           {painel === 'refazer' && <p className="sub" style={{ fontSize: 13 }}>A versão atual é descartada e a IA cria outra peça do zero. Escreva o que a nova precisa ter, ou deixe vazio para uma versão totalmente diferente.</p>}
           <CampoTexto rows={3} autoFocus valor={pedido} aoMudar={setPedido}
             placeholder={painel === 'refazer' ? 'Ex.: abra com uma história de cliente, use fundo claro e 2 fotos da equipe, menos texto por slide.' : 'O que mudar? Ex.: tire o espaço vazio dos slides 2 e 6, deixe o gancho mais direto.'} />
+          <InsightsPeca pecaId={peca.id} />
           <div className="acoes">
             {painel === 'ajuste'
               ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>

@@ -33,10 +33,11 @@ export default function App() {
   const ir = useNavigate()
 
   const carregarEu = () => api<Eu>('/api/eu').then((e) => {
-    setEu(e); aplicarTema(e.tema)
     // A conta de cliente aberta só vale para a equipe Viti e só se o cliente ainda existir.
+    // Entra já com a conta (senão um recarregar dentro dela caía no início) e confere depois.
     const c = e.papel !== 'cliente' ? lerConta() : null
-    if (c) api(`/api/empresas/${c.id}`).then(() => setConta(c)).catch(() => gravarConta(null))
+    setConta(c); setEu(e); aplicarTema(e.tema)
+    if (c) api(`/api/empresas/${c.id}`).catch(() => { gravarConta(null); setConta(null) })
   })
   useEffect(() => { carregarEu().catch(() => setEu(null)) }, [])
 

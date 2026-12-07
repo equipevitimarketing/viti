@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
 import { IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
+import { IDS_REDES, PROVEDORES, REDES, cifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
@@ -120,7 +121,7 @@ const VIDEOS: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/qui
 app.get("/api/producoes/:id/anexos", { preHandler: exigeLogin }, async (req, rep) => {
   const p = await producaoDoPedido(req, (req.params as { id: string }).id);
   if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
-  const lista = await db.anexoProducao.findMany({ where: { producaoId: p.id }, orderBy: { criadoEm: "asc" } });
+  const lista = await db.anexoProducao.findMany({ where: { producaoId: p.id, pecaId: null }, orderBy: { criadoEm: "asc" } });
   return {
     instrucoes: p.instrucoes ?? "",
     anexos: lista.map(({ caminho, texto, ...a }) => ({ ...a, arquivo: caminho ? `/api/anexos/${a.id}/arquivo` : null, trecho: texto?.slice(0, 200) ?? null })),
@@ -191,8 +192,12 @@ app.get("/api/anexos/:id/arquivo", { preHandler: exigeLogin }, async (req, rep) 
 app.delete("/api/anexos/:id", { preHandler: exigeLogin }, async (req, rep) => {
   const a = await anexoDoPedido(req);
   if (!a) return rep.code(404).send({ erro: "Anexo não encontrado" });
-  await db.anexoProducao.delete({ where: { id: a.id } });
-  if (a.caminho) await unlink(path.join(pastaProducao(a.producaoId), a.caminho)).catch(() => {});
+  const quadros = a.papel === "insight" && a.mime.startsWith("video/") && a.pecaId
+    ? await db.anexoProducao.findMany({ where: { pecaId: a.pecaId, papel: "quadro", nome: { startsWith: `${a.nome} · ` } } }) : [];
+  for (const x of [a, ...quadros]) {
+    await db.anexoProducao.delete({ where: { id: x.id } });
+    if (x.caminho) await unlink(path.join(pastaProducao(x.producaoId), x.caminho)).catch(() => {});
+  }
   return { ok: true };
 });
 
@@ -228,6 +233,152 @@ app.get("/api/admin/contas", { preHandler: exigeLogin }, async (req, rep) => {
     resumo: { contasAtivas: ativas.length, producoesMes: contas.reduce((s, c) => s + c.producoesMes, 0), receitaMensalCentavos: receita,
       perto: ativas.filter((c) => c.limiteMes && c.producoesMes >= c.limiteMes * 0.8).length },
   };
+});
+
+// --- Redes do cliente: quais usa e a conexão de cada uma ---
+app.get("/api/redes/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  const salvas = await db.redeConta.findMany({ where: { empresaId } });
+  return {
+    podeEditar: podeEditarMarca(req.user, empresaId),
+    redes: IDS_REDES.map((id) => {
+      const r = salvas.find((x) => x.rede === id);
+      const conexao = REDES[id].conexao;
+      return {
+        id, nome: REDES[id].nome, campo: REDES[id].campo, conexao, nomeConexao: conexao ? PROVEDORES[conexao].nome : null,
+        conexaoDisponivel: conexao ? provedorPronto(conexao) : false,
+        ativa: r?.ativa ?? false, perfil: r?.perfil ?? "", status: conexao ? (r?.status ?? "nao_conectada") : null,
+        dados: r?.dados ?? null, conectadoEm: r?.conectadoEm ?? null, expiraEm: r?.expiraEm ?? null,
+      };
+    }),
+  };
+});
+
+app.put("/api/redes/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const { redes } = z.object({ redes: z.array(z.object({ id: z.enum(IDS_REDES), ativa: z.boolean(), perfil: z.string().trim().max(300).default("") })) }).parse(req.body);
+  for (const r of redes) {
+    await db.redeConta.upsert({
+      where: { empresaId_rede: { empresaId, rede: r.id } },
+      create: { empresaId, rede: r.id, ativa: r.ativa, perfil: r.perfil || null },
+      update: { ativa: r.ativa, perfil: r.perfil || null },
+    });
+  }
+  return { ok: true };
+});
+
+const paginaRetorno = (ok: boolean, msg: string) => `<!doctype html><meta charset="utf-8"><title>Conexão</title>
+<body style="font-family:system-ui;background:#0b0c0f;color:#f2f2f3;display:grid;place-items:center;height:100vh;margin:0;text-align:center">
+<div><p style="font-size:18px">${msg.replace(/[<>&"]/g, "")}</p><p style="color:#a6a8ae">Esta janela fecha sozinha.</p></div>
+<script>try{window.opener&&window.opener.postMessage({vitiRede:${ok ? "true" : "false"}},location.origin)}catch(e){};setTimeout(function(){window.close()},${ok ? 1200 : 4000})</script></body>`;
+
+// Abre o login oficial da rede numa janela pequena; o cliente não sai da plataforma e a senha nunca passa por aqui.
+app.get("/api/redes/conectar/:provedor", { preHandler: exigeLogin }, async (req, rep) => {
+  const provedor = (req.params as { provedor: string }).provedor as Provedor;
+  const { empresaId } = req.query as { empresaId?: string };
+  rep.type("text/html");
+  if (!(provedor in PROVEDORES) || !empresaId) return rep.code(400).send(paginaRetorno(false, "Pedido de conexão inválido."));
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send(paginaRetorno(false, "Seu perfil não pode conectar redes desta conta."));
+  if (!provedorPronto(provedor)) return rep.send(paginaRetorno(false, `A conexão com ${PROVEDORES[provedor].nome} ainda não foi liberada. A Viti está concluindo a aprovação do app nessa rede.`));
+  const state = app.jwt.sign({ id: `rede|${empresaId}|${provedor}|${req.user.id}` }, { expiresIn: "15m" });
+  return rep.redirect(urlAutorizacao(provedor, state));
+});
+
+app.get("/api/redes/retorno/:provedor", async (req, rep) => {
+  const provedor = (req.params as { provedor: string }).provedor as Provedor;
+  const q = req.query as { code?: string; state?: string; error?: string; error_description?: string };
+  rep.type("text/html");
+  if (q.error) return rep.send(paginaRetorno(false, `A conexão foi cancelada: ${q.error_description ?? q.error}.`));
+  let partes: string[];
+  try { partes = (app.jwt.verify<{ id: string }>(q.state ?? "")).id.split("|"); } catch { return rep.code(400).send(paginaRetorno(false, "O link de conexão expirou. Tente de novo.")); }
+  const [tipo, empresaId, prov] = partes;
+  if (tipo !== "rede" || prov !== provedor || !q.code) return rep.code(400).send(paginaRetorno(false, "Pedido de conexão inválido."));
+  try {
+    const t = await trocarCodigo(provedor, q.code);
+    const dados = await dadosDaConta(provedor, t.token);
+    const tokenCifrado = cifrar(JSON.stringify({ token: t.token, renovar: t.renovar }));
+    // Instagram e Facebook usam o mesmo login (Meta): a conexão vale para as duas.
+    for (const rede of IDS_REDES.filter((r) => REDES[r].conexao === provedor)) {
+      await db.redeConta.upsert({
+        where: { empresaId_rede: { empresaId, rede } },
+        create: { empresaId, rede, ativa: false, status: "conectada", dados: dados as object, tokenCifrado, expiraEm: t.expiraEm, conectadoEm: new Date() },
+        update: { status: "conectada", dados: dados as object, tokenCifrado, expiraEm: t.expiraEm, conectadoEm: new Date() },
+      });
+    }
+    return rep.send(paginaRetorno(true, `${PROVEDORES[provedor].nome} conectado.`));
+  } catch (e) {
+    req.log.error(e);
+    return rep.send(paginaRetorno(false, `Não deu para conectar: ${(e as Error).message}`));
+  }
+});
+
+app.delete("/api/redes/:empresaId/conexao/:provedor", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId, provedor } = req.params as { empresaId: string; provedor: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const redes = IDS_REDES.filter((r) => REDES[r].conexao === provedor);
+  await db.redeConta.updateMany({ where: { empresaId, rede: { in: redes } }, data: { status: "nao_conectada", tokenCifrado: null, dados: undefined, expiraEm: null, conectadoEm: null } });
+  return { ok: true };
+});
+
+// --- Anexos de uma peça (Refazer/ajuste): imagens, textos e vídeos curtos, até 15 por peça ---
+const LIMITE_INSIGHTS = 15;
+const LIMITE_VIDEO_CURTO = 100 * 1024 * 1024;
+
+app.get("/api/pecas/:id/anexos", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
+  const lista = await db.anexoProducao.findMany({ where: { pecaId: peca.id, papel: "insight" }, orderBy: { criadoEm: "asc" } });
+  return { limite: LIMITE_INSIGHTS, anexos: lista.map(({ caminho, texto, ...a }) => ({ ...a, arquivo: caminho ? `/api/anexos/${a.id}/arquivo` : null, trecho: texto?.slice(0, 160) ?? null })) };
+});
+
+app.post("/api/pecas/:id/anexos", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
+  const base = { producaoId: peca.producaoId, pecaId: peca.id };
+  const usados = await db.anexoProducao.count({ where: { pecaId: peca.id, papel: "insight" } });
+  const pasta = pastaProducao(peca.producaoId);
+  await mkdir(pasta, { recursive: true });
+  // Texto colado (JSON) ou arquivos (multipart). Quadros de vídeo chegam com o campo "quadroDe" e não contam no limite.
+  if (!req.isMultipart()) {
+    if (usados >= LIMITE_INSIGHTS) return rep.code(400).send({ erro: `Limite de ${LIMITE_INSIGHTS} materiais nesta peça.` });
+    const { nome, texto } = z.object({ nome: z.string().trim().min(1).max(180).default("Texto"), texto: z.string().trim().min(3).max(50_000) }).parse(req.body);
+    return db.anexoProducao.create({ data: { ...base, papel: "insight", nome, tamanho: texto.length, texto } });
+  }
+  let novos = 0;
+  let quadroDe: string | null = null;
+  for await (const parte of req.parts()) {
+    if (parte.type === "field") { if (parte.fieldname === "quadroDe") quadroDe = String(parte.value).slice(0, 180); continue; }
+    const ext = path.extname(parte.filename).toLowerCase();
+    const nome = parte.filename.slice(0, 180);
+    if (!quadroDe && usados + novos >= LIMITE_INSIGHTS) { parte.file.resume(); return rep.code(400).send({ erro: `Limite de ${LIMITE_INSIGHTS} materiais nesta peça. Remova algum para enviar outro.` }); }
+    const video = VIDEOS[ext];
+    if (video) {
+      const caminho = `${randomUUID()}${ext}`;
+      await pipeline(parte.file, createWriteStream(path.join(pasta, caminho)));
+      if (parte.file.truncated || parte.file.bytesRead > LIMITE_VIDEO_CURTO) { await unlink(path.join(pasta, caminho)).catch(() => {}); return rep.code(400).send({ erro: `${parte.filename} passa de 100 MB. Envie um vídeo curto.` }); }
+      await db.anexoProducao.create({ data: { ...base, papel: "insight", nome, mime: video, tamanho: parte.file.bytesRead, caminho } });
+      novos++; continue;
+    }
+    const mime = TIPOS_ACEITOS[ext];
+    if (!mime || ext === ".gif") return rep.code(400).send({ erro: `Formato não aceito: ${parte.filename}. Use imagem, vídeo curto (MP4, MOV), PDF, Word ou texto.` });
+    const dados = await parte.toBuffer();
+    if (dados.length > LIMITE_ARQUIVO) return rep.code(400).send({ erro: `${parte.filename} passa de 25 MB.` });
+    if (IMAGENS.includes(mime) && dados.length > LIMITE_IMAGEM) return rep.code(400).send({ erro: `${parte.filename} passa de 5 MB. Reduza a imagem e envie de novo.` });
+    const papel = quadroDe ? "quadro" : "insight";
+    const nomeFinal = quadroDe ? `${quadroDe} · ${nome}` : nome;
+    if (mime.startsWith("text/") || ext === ".docx") {
+      const texto = ext === ".docx" ? (await mammoth.extractRawText({ buffer: dados })).value : dados.toString("utf8");
+      await db.anexoProducao.create({ data: { ...base, papel, nome: nomeFinal, mime, tamanho: dados.length, texto } });
+    } else {
+      const caminho = `${randomUUID()}${ext}`;
+      await writeFile(path.join(pasta, caminho), dados);
+      await db.anexoProducao.create({ data: { ...base, papel, nome: nomeFinal, mime, tamanho: dados.length, caminho } });
+    }
+    if (!quadroDe) novos++;
+  }
+  return { enviados: novos };
 });
 
 // --- Modelo da IA por cliente (Configurações) ---

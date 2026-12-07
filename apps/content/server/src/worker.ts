@@ -58,7 +58,7 @@ async function rodarPeca(pecaId: string) {
       : legendasDemo[peca.rede ?? "instagram"];
   } else {
     const ajustes = (peca.ajustes as Ajuste[] | null) ?? [];
-    const anexos = await anexosParaGeracao(p.id, p.instrucoes);
+    const anexos = await anexosParaGeracao(p.id, p.instrucoes, peca.id);
     const comFotos = { ...cliente, fotos: [...(cliente.fotos ?? []), ...anexos.fotos] };
     const pedido = pedidoPeca(peca.tipo, peca.rede, comFotos, p, estrategia, peca.conteudo, ajustes, peca.refazer);
     const esquema = peca.tipo === "artigo" ? Artigo : peca.tipo === "carrossel" ? Carrossel : Legenda;

@@ -88,7 +88,9 @@ model GuiaMarca {
 model AnexoProducao {
   id         String   @id @default(cuid())
   producaoId String
-  // midia (foto/vídeo para usar na peça) | referencia (exemplo de estilo) | instrucao (texto/skill)
+  // Preenchido = anexo de uma peça só (enviado no Refazer/ajuste daquela peça).
+  pecaId     String?
+  // midia | referencia | instrucao | insight (no Refazer da peça) | quadro (imagem tirada de um vídeo enviado)
   papel      String
   nome       String
   mime       String   @default("text/plain")
@@ -98,6 +100,7 @@ model AnexoProducao {
   criadoEm   DateTime @default(now())
 
   @@index([producaoId])
+  @@index([pecaId])
 }
 
 // Modelo do Claude por etapa, por cliente. Vazio = padrão do servidor.
@@ -107,4 +110,26 @@ model ConfigIA {
   modeloMarca  String?
   modeloVideo  String?
   atualizadoEm DateTime @updatedAt
+}
+
+// Redes que o cliente usa e a conexão de cada uma. Senha nunca passa pela plataforma:
+// a conexão é pelo login oficial da rede (OAuth) e só o token, cifrado, fica guardado.
+model RedeConta {
+  id           String    @id @default(cuid())
+  empresaId    String
+  // site | instagram | facebook | linkedin | youtube | tiktok
+  rede         String
+  ativa        Boolean   @default(true)
+  // @perfil, URL da página ou do canal, informado pelo cliente
+  perfil       String?
+  // nao_conectada | conectada | expirada
+  status       String    @default("nao_conectada")
+  // dados públicos da conexão: nome da conta, páginas, ids
+  dados        Json?
+  tokenCifrado String?   @db.Text
+  expiraEm     DateTime?
+  conectadoEm  DateTime?
+  atualizadoEm DateTime  @updatedAt
+
+  @@unique([empresaId, rede])
 }

@@ -6,51 +6,86 @@ import Usuarios from './Usuarios'
 import { CampoTexto } from '../components/Microfone'
 import Marca from '../components/Marca'
 import ConfigIA from '../components/ConfigIA'
+import Redes from '../components/Redes'
 
-// Linha editorial, aprovação e usuários de um cliente. O dono do cliente vê esta mesma tela para a própria empresa.
+const PASSOS = [
+  { n: 1, nome: 'Dados e aprovação', dica: 'Site do cliente e como as peças são liberadas' },
+  { n: 2, nome: 'Redes', dica: 'Marque os canais e conecte cada um sem sair daqui' },
+  { n: 3, nome: 'Linha editorial', dica: 'Tom de voz, público, pilares e CTA de sempre' },
+  { n: 4, nome: 'Identidade da marca', dica: 'Documentos, logo, fotos e referências para a IA aprender' },
+  { n: 5, nome: 'Inteligência artificial', dica: 'Qual modelo do Claude cuida de cada etapa' },
+  { n: 6, nome: 'Usuários', dica: 'Quem do cliente acessa a plataforma' },
+]
+
+// Configuração do cliente em passos numerados. O dono do cliente vê esta mesma tela para a própria empresa.
 export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: string; papel: string } }) {
   const params = useParams()
   const id = idFixo ?? params.id!
   const [e, setE] = useState<Empresa | null>(null)
   const [msg, setMsg] = useState('')
+  const [aberto, setAberto] = useState(1)
   useEffect(() => { api<Empresa>(`/api/empresas/${id}`).then(setE) }, [id])
   if (!e) return null
 
   const l = e.linhaEditorial ?? {}
   const setL = (campo: string, valor: unknown) => setE((x) => x && { ...x, linhaEditorial: { ...(x.linhaEditorial ?? {}), [campo]: valor } })
 
-  const salvar = async (ev: React.FormEvent) => {
-    ev.preventDefault(); setMsg('')
+  const salvar = async (proximo: number) => {
+    setMsg('')
     try {
       await api(`/api/empresas/${id}`, { metodo: 'PATCH', corpo: { site: e.site ?? undefined, aprovacao: e.aprovacao, linhaEditorial: e.linhaEditorial ?? {} } })
-      setMsg('Salvo.')
+      setMsg('Salvo.'); ir(proximo)
     } catch (x: any) { setMsg(x.message) }
+  }
+  const ir = (n: number) => {
+    setAberto(n)
+    requestAnimationFrame(() => document.getElementById(`passo-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+  const continuar = (n: number) => n < PASSOS.length && <button type="button" className="btn" onClick={() => ir(n + 1)}>Continuar para o passo {n + 1}</button>
+
+  const corpo: Record<number, React.ReactNode> = {
+    1: <>
+      <label className="campo">Site<input type="text" value={e.site ?? ''} onChange={(x) => setE({ ...e, site: x.target.value })} placeholder="https://" /></label>
+      <div>
+        <div className="rotulo" style={{ marginBottom: 8 }}>Aprovação</div>
+        <div className="acoes">
+          <label className="check"><input type="radio" checked={e.aprovacao === 'revisar'} onChange={() => setE({ ...e, aprovacao: 'revisar' })} /> Revisar cada peça antes de publicar</label>
+          <label className="check"><input type="radio" checked={e.aprovacao === 'direto'} onChange={() => setE({ ...e, aprovacao: 'direto' })} /> Publicar direto, sem revisão</label>
+        </div>
+      </div>
+      <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(2)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
+    </>,
+    2: <><Redes empresaId={id} /><div className="acoes">{continuar(2)}</div></>,
+    3: <>
+      <label className="campo">Tom de voz<CampoTexto rows={2} valor={l.tom ?? ''} aoMudar={(v) => setL('tom', v)} placeholder="Ex.: técnico e direto, sem juridiquês, primeira pessoa do plural" /></label>
+      <label className="campo">Público de sempre<CampoTexto rows={2} valor={l.publico ?? ''} aoMudar={(v) => setL('publico', v)} /></label>
+      <label className="campo">Pilares editoriais (um por linha)<textarea rows={3} value={(l.pilares ?? []).join('\n')} onChange={(x) => setL('pilares', x.target.value.split('\n').filter(Boolean))} /></label>
+      <label className="campo">CTA padrão<input type="text" value={l.ctaPadrao ?? ''} onChange={(x) => setL('ctaPadrao', x.target.value)} /></label>
+      <label className="campo">Evitar<CampoTexto rows={2} valor={l.evitar ?? ''} aoMudar={(v) => setL('evitar', v)} placeholder="Palavras, promessas ou temas que a marca não usa" /></label>
+      <label className="campo">Hashtags da marca (sem #, separadas por espaço)<input type="text" value={(l.hashtags ?? []).join(' ')} onChange={(x) => setL('hashtags', x.target.value.split(/\s+/).filter(Boolean))} /></label>
+      <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(4)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
+    </>,
+    4: <><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
+    5: <><ConfigIA empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
+    6: <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />,
   }
 
   return (
     <>
-      <div className="topo"><div><div className="eyebrow">{idFixo ? 'Configurações' : 'Cliente'}</div><h1>{e.nome}</h1><p className="sub">A linha editorial entra em toda produção deste cliente.</p></div></div>
-      <form className="cartao peca" onSubmit={salvar} style={{ display: 'grid', gap: 14 }}>
-        <h2>Linha editorial</h2>
-        <label className="campo">Site<input type="text" value={e.site ?? ''} onChange={(x) => setE({ ...e, site: x.target.value })} placeholder="https://" /></label>
-        <label className="campo">Tom de voz<CampoTexto rows={2} valor={l.tom ?? ''} aoMudar={(v) => setL('tom', v)} placeholder="Ex.: técnico e direto, sem juridiquês, primeira pessoa do plural" /></label>
-        <label className="campo">Público de sempre<CampoTexto rows={2} valor={l.publico ?? ''} aoMudar={(v) => setL('publico', v)} /></label>
-        <label className="campo">Pilares editoriais (um por linha)<textarea rows={3} value={(l.pilares ?? []).join('\n')} onChange={(x) => setL('pilares', x.target.value.split('\n').filter(Boolean))} /></label>
-        <label className="campo">CTA padrão<input type="text" value={l.ctaPadrao ?? ''} onChange={(x) => setL('ctaPadrao', x.target.value)} /></label>
-        <label className="campo">Evitar<CampoTexto rows={2} valor={l.evitar ?? ''} aoMudar={(v) => setL('evitar', v)} placeholder="Palavras, promessas ou temas que a marca não usa" /></label>
-        <label className="campo">Hashtags da marca (sem #, separadas por espaço)<input type="text" value={(l.hashtags ?? []).join(' ')} onChange={(x) => setL('hashtags', x.target.value.split(/\s+/).filter(Boolean))} /></label>
-        <div>
-          <div className="rotulo" style={{ marginBottom: 8 }}>Aprovação</div>
-          <div className="acoes">
-            <label className="check"><input type="radio" checked={e.aprovacao === 'revisar'} onChange={() => setE({ ...e, aprovacao: 'revisar' })} /> Revisar cada peça antes de publicar</label>
-            <label className="check"><input type="radio" checked={e.aprovacao === 'direto'} onChange={() => setE({ ...e, aprovacao: 'direto' })} /> Publicar direto, sem revisão</label>
-          </div>
-        </div>
-        <div className="acoes"><button className="btn primario">Salvar</button>{msg && <span className="rotulo">{msg}</span>}</div>
-      </form>
-      <Marca empresaId={id} />
-      <ConfigIA empresaId={id} />
-      <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />
+      <div className="topo"><div><div className="eyebrow">{idFixo ? 'Configurações' : 'Cliente'}</div><h1>{e.nome}</h1><p className="sub">Siga os passos na ordem. Tudo é feito aqui dentro, e dá para voltar a qualquer passo depois.</p></div></div>
+      <div className="passos-nav">
+        {PASSOS.map((p) => <button key={p.n} type="button" className={`passo-nav${aberto === p.n ? ' atual' : ''}`} onClick={() => ir(p.n)}><span className="passo-n">{p.n}</span>{p.nome}</button>)}
+      </div>
+      {PASSOS.map((p) => (
+        <section key={p.n} id={`passo-${p.n}`} className={`cartao passo${aberto === p.n ? ' aberto' : ''}`}>
+          <button type="button" className="passo-cab" onClick={() => setAberto(aberto === p.n ? 0 : p.n)}>
+            <span className="passo-n">{p.n}</span>
+            <div style={{ flex: 1 }}><h2>{p.nome}</h2><p className="sub">{p.dica}</p></div>
+            <span className="rotulo">{aberto === p.n ? 'Fechar' : 'Abrir'}</span>
+          </button>
+          {aberto === p.n && <div className="passo-corpo">{corpo[p.n]}</div>}
+        </section>
+      ))}
     </>
   )
 }

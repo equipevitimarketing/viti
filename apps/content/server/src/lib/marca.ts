@@ -67,14 +67,23 @@ export async function blocosDosMateriais(empresaId: string, pedido: string) {
 export const pastaProducao = (producaoId: string) => path.join(DADOS_DIR, "producoes", producaoId);
 
 // Blocos dos anexos da produção (vão antes do pedido) e as fotos dela que podem entrar nos slides.
-export async function anexosParaGeracao(producaoId: string, instrucoes: string | null) {
-  const anexos = await db.anexoProducao.findMany({ where: { producaoId }, orderBy: { criadoEm: "asc" } });
+export async function anexosParaGeracao(producaoId: string, instrucoes: string | null, pecaId?: string) {
+  const todos = await db.anexoProducao.findMany({ where: { producaoId, OR: [{ pecaId: null }, ...(pecaId ? [{ pecaId }] : [])] }, orderBy: { criadoEm: "asc" } });
+  const anexos = todos.filter((a) => !a.pecaId);
+  const daPeca = todos.filter((a) => a.pecaId);
   const fotos = anexos.filter((a) => a.papel === "midia" && IMAGENS.includes(a.mime)).map((a) => ({ id: `a-${a.id}`, nome: `${a.nome} (enviada nesta produção)` }));
-  if (!anexos.length && !instrucoes) return { blocos: [] as Anthropic.Beta.BetaContentBlockParam[], fotos };
-  const blocos: Anthropic.Beta.BetaContentBlockParam[] = [{
-    type: "text",
-    text: `MATERIAL DESTA PRODUÇÃO. Foi enviado para esta produção especificamente e vale acima do padrão do cliente quando os dois divergirem.${instrucoes ? `\n\nInstruções desta produção:\n${instrucoes}` : ""}`,
-  }];
-  blocos.push(...(await blocosDeArquivos(anexos, pastaProducao(producaoId))));
+  fotos.push(...daPeca.filter((a) => a.papel === "insight" && IMAGENS.includes(a.mime)).map((a) => ({ id: `a-${a.id}`, nome: `${a.nome} (enviada para esta peça)` })));
+  const blocos: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (anexos.length || instrucoes) {
+    blocos.push({
+      type: "text",
+      text: `MATERIAL DESTA PRODUÇÃO. Foi enviado para esta produção especificamente e vale acima do padrão do cliente quando os dois divergirem.${instrucoes ? `\n\nInstruções desta produção:\n${instrucoes}` : ""}`,
+    });
+    blocos.push(...(await blocosDeArquivos(anexos, pastaProducao(producaoId))));
+  }
+  if (daPeca.length) {
+    blocos.push({ type: "text", text: "MATERIAL DE APRENDIZADO PARA ESTA PEÇA. O cliente enviou estes insights ao pedir para refazer esta peça. Use-os como referência principal do que ele quer: estilo, conteúdo, composição. Quadros de vídeo mostram trechos de um vídeo curto enviado." });
+    blocos.push(...(await blocosDeArquivos(daPeca, pastaProducao(producaoId))));
+  }
   return { blocos, fotos };
 }

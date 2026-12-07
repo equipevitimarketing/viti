@@ -1,0 +1,115 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+
+// Redes que o cliente pode marcar na configuração.
+export const REDES = {
+  site: { nome: "Site / blog", conexao: null, campo: "Endereço do site ou do blog" },
+  instagram: { nome: "Instagram", conexao: "meta", campo: "@ do perfil (precisa ser conta profissional ligada a uma página do Facebook)" },
+  facebook: { nome: "Facebook", conexao: "meta", campo: "Link da página do Facebook" },
+  linkedin: { nome: "LinkedIn", conexao: "linkedin", campo: "Link da página da empresa no LinkedIn" },
+  youtube: { nome: "YouTube", conexao: "google", campo: "Link do canal" },
+  tiktok: { nome: "TikTok", conexao: "tiktok", campo: "@ do perfil" },
+} as const;
+export type Rede = keyof typeof REDES;
+export const IDS_REDES = Object.keys(REDES) as [Rede, ...Rede[]];
+
+// Login oficial de cada provedor. Fica disponível quando as credenciais do app estão no .env.
+const V = () => process.env.META_GRAPH_VERSION ?? "v21.0";
+export const PROVEDORES = {
+  meta: {
+    nome: "Facebook",
+    id: () => process.env.META_APP_ID, segredo: () => process.env.META_APP_SECRET,
+    autorizar: () => `https://www.facebook.com/${V()}/dialog/oauth`,
+    token: () => `https://graph.facebook.com/${V()}/oauth/access_token`,
+    escopos: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish", "business_management"],
+    separador: ",", chaveId: "client_id",
+  },
+  linkedin: {
+    nome: "LinkedIn",
+    id: () => process.env.LINKEDIN_CLIENT_ID, segredo: () => process.env.LINKEDIN_CLIENT_SECRET,
+    autorizar: () => "https://www.linkedin.com/oauth/v2/authorization",
+    token: () => "https://www.linkedin.com/oauth/v2/accessToken",
+    escopos: ["openid", "profile", "w_member_social", "w_organization_social", "r_organization_social"],
+    separador: " ", chaveId: "client_id",
+  },
+  google: {
+    nome: "Google",
+    id: () => process.env.GOOGLE_CLIENT_ID, segredo: () => process.env.GOOGLE_CLIENT_SECRET,
+    autorizar: () => "https://accounts.google.com/o/oauth2/v2/auth",
+    token: () => "https://oauth2.googleapis.com/token",
+    escopos: ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
+    separador: " ", chaveId: "client_id", extras: { access_type: "offline", prompt: "consent" },
+  },
+  tiktok: {
+    nome: "TikTok",
+    id: () => process.env.TIKTOK_CLIENT_KEY, segredo: () => process.env.TIKTOK_CLIENT_SECRET,
+    autorizar: () => "https://www.tiktok.com/v2/auth/authorize/",
+    token: () => "https://open.tiktokapis.com/v2/oauth/token/",
+    escopos: ["user.info.basic", "video.upload", "video.publish"],
+    separador: ",", chaveId: "client_key",
+  },
+} as const;
+export type Provedor = keyof typeof PROVEDORES;
+export const provedorPronto = (p: Provedor) => !!(PROVEDORES[p].id() && PROVEDORES[p].segredo());
+export const urlRetorno = (p: Provedor) => `${(process.env.URL_PUBLICA ?? "https://content.vitimarketing.com.br").replace(/\/$/, "")}/api/redes/retorno/${p}`;
+
+export function urlAutorizacao(p: Provedor, state: string) {
+  const c = PROVEDORES[p];
+  const q = new URLSearchParams({
+    [c.chaveId]: c.id()!, redirect_uri: urlRetorno(p), response_type: "code", state,
+    scope: c.escopos.join(c.separador), ...("extras" in c ? c.extras : {}),
+  });
+  return `${c.autorizar()}?${q}`;
+}
+
+export async function trocarCodigo(p: Provedor, code: string) {
+  const c = PROVEDORES[p];
+  const corpo = new URLSearchParams({
+    [c.chaveId]: c.id()!, client_secret: c.segredo()!, code, redirect_uri: urlRetorno(p), grant_type: "authorization_code",
+  });
+  const r = await fetch(c.token(), { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo });
+  const d = (await r.json().catch(() => ({}))) as Record<string, any>;
+  if (!r.ok || !d.access_token) throw new Error(d.error_description ?? d.error?.message ?? d.error ?? `A rede recusou a conexão (${r.status})`);
+  return { token: d.access_token as string, renovar: (d.refresh_token as string | undefined) ?? null, expiraEm: d.expires_in ? new Date(Date.now() + Number(d.expires_in) * 1000) : null };
+}
+
+// Dados públicos da conta conectada (nome, páginas), para mostrar na tela.
+export async function dadosDaConta(p: Provedor, token: string): Promise<Record<string, unknown>> {
+  try {
+    if (p === "meta") {
+      const r = await fetch(`https://graph.facebook.com/${V()}/me/accounts?fields=name,id,instagram_business_account{username}&access_token=${encodeURIComponent(token)}`);
+      const d = (await r.json()) as { data?: { name: string; id: string; instagram_business_account?: { username: string } }[] };
+      return { paginas: (d.data ?? []).map((x) => ({ id: x.id, nome: x.name, instagram: x.instagram_business_account?.username ?? null })) };
+    }
+    if (p === "linkedin") {
+      const r = await fetch("https://api.linkedin.com/v2/userinfo", { headers: { Authorization: `Bearer ${token}` } });
+      const d = (await r.json()) as { name?: string };
+      return { conta: d.name ?? null };
+    }
+    if (p === "google") {
+      const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { Authorization: `Bearer ${token}` } });
+      const d = (await r.json()) as { items?: { snippet: { title: string } }[] };
+      return { conta: d.items?.[0]?.snippet.title ?? null };
+    }
+    if (p === "tiktok") {
+      const r = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=display_name", { headers: { Authorization: `Bearer ${token}` } });
+      const d = (await r.json()) as { data?: { user?: { display_name?: string } } };
+      return { conta: d.data?.user?.display_name ?? null };
+    }
+  } catch { /* os dados são só para exibir; a conexão vale mesmo sem eles */ }
+  return {};
+}
+
+// Tokens cifrados com AES-256-GCM. A chave vem de REDES_CHAVE (ou, na falta, do JWT_SECRET).
+const chave = () => createHash("sha256").update(process.env.REDES_CHAVE ?? process.env.JWT_SECRET ?? "").digest();
+export function cifrar(texto: string) {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", chave(), iv);
+  const dados = Buffer.concat([c.update(texto, "utf8"), c.final()]);
+  return [iv, c.getAuthTag(), dados].map((b) => b.toString("base64")).join(".");
+}
+export function decifrar(cifrado: string) {
+  const [iv, tag, dados] = cifrado.split(".").map((x) => Buffer.from(x, "base64"));
+  const d = createDecipheriv("aes-256-gcm", chave(), iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(dados), d.final()]).toString("utf8");
+}
