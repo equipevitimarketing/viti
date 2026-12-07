@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Avatar, IconeRede } from './IconeRede'
 import SiteCpanel from './SiteCpanel'
+import { gravarRascunho, lerRascunho } from '../lib/rascunho'
 
 export type RedeCfg = {
   id: string; nome: string; campo: string; conexao: string | null; nomeConexao: string | null; conexaoDisponivel: boolean
@@ -21,16 +22,24 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
   const [msg, setMsg] = useState('')
   const [salvo, setSalvo] = useState(true)
 
-  const carregar = useCallback(() => api(`/api/redes/${empresaId}`).then((x) => { setD(x); setSalvo(true) }), [empresaId])
+  // O que a pessoa marcou e digitou e ainda não salvou. Recarregar do servidor nunca apaga isso.
+  const pendente = useRef<Record<string, { ativa: boolean; perfil: string }> | null>(lerRascunho(`redes:${empresaId}`))
+  // Só relê as redes quando a volta para a aba vem de uma janelinha de login aberta aqui.
+  const esperandoLogin = useRef(false)
+  const carregar = useCallback(() => api<{ podeEditar: boolean; redes: RedeCfg[] }>(`/api/redes/${empresaId}`).then((x) => {
+    const p = pendente.current
+    setD(p ? { ...x, redes: x.redes.map((r) => (p[r.id] ? { ...r, ...p[r.id] } : r)) } : x)
+    setSalvo(!p)
+  }), [empresaId])
   useEffect(() => { carregar() }, [carregar])
   // A janela de login avisa quando termina: BroadcastChannel (a Meta corta o window.opener), postMessage e,
-  // por garantia, a volta do foco para esta aba.
+  // por garantia, a volta do foco para esta aba (só se um login estiver aberto).
   useEffect(() => {
-    const aoAvisar = (dado: any) => { if (!dado?.vitiRede) return; setMsg(dado.vitiRede === true ? 'Conta conectada.' : ''); carregar() }
+    const aoAvisar = (dado: any) => { if (!dado?.vitiRede) return; esperandoLogin.current = false; setMsg(dado.vitiRede === true ? 'Conta conectada.' : ''); carregar() }
     const ouvir = (e: MessageEvent) => { if (e.origin === location.origin) aoAvisar(e.data) }
     let canal: BroadcastChannel | null = null
     try { canal = new BroadcastChannel('viti-redes'); canal.onmessage = (e) => aoAvisar(e.data) } catch { /* navegador antigo */ }
-    const foco = () => carregar()
+    const foco = () => { if (esperandoLogin.current) carregar() }
     window.addEventListener('message', ouvir)
     window.addEventListener('focus', foco)
     return () => { window.removeEventListener('message', ouvir); window.removeEventListener('focus', foco); canal?.close() }
@@ -43,22 +52,26 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
   if (!d) return null
 
   const mudar = (id: string, campo: 'ativa' | 'perfil', valor: unknown) => {
-    setD({ ...d, redes: d.redes.map((r) => (r.id === id ? { ...r, [campo]: valor } : r)) }); setSalvo(false)
+    const redes = d.redes.map((r) => (r.id === id ? { ...r, [campo]: valor } : r))
+    setD({ ...d, redes }); setSalvo(false)
+    pendente.current = Object.fromEntries(redes.map((r) => [r.id, { ativa: r.ativa, perfil: r.perfil }]))
+    gravarRascunho(`redes:${empresaId}`, pendente.current)
   }
   const salvar = async () => {
     setMsg('')
     try {
       await api(`/api/redes/${empresaId}`, { metodo: 'PUT', corpo: { redes: d.redes.map(({ id, ativa, perfil }) => ({ id, ativa, perfil })) } })
-      setSalvo(true); setMsg('Redes salvas.'); aoSalvar?.()
+      pendente.current = null; gravarRascunho(`redes:${empresaId}`, null); setSalvo(true); setMsg('Redes salvas.'); aoSalvar?.()
     } catch (x: any) { setMsg(x.message) }
   }
   const conectar = async (r: RedeCfg) => {
     if (!salvo) await salvar()
+    esperandoLogin.current = true
     const w = 560, h = 720
     const jan = window.open(`/api/redes/conectar/${r.conexao}?empresaId=${encodeURIComponent(empresaId)}`, 'viti-conexao',
       `width=${w},height=${h},left=${Math.max(0, (screen.width - w) / 2)},top=${Math.max(0, (screen.height - h) / 2)}`)
     // Última garantia: quando a janela fecha, relê as redes.
-    const t = setInterval(() => { if (!jan || jan.closed) { clearInterval(t); carregar() } }, 1500)
+    const t = setInterval(() => { if (!jan || jan.closed) { clearInterval(t); esperandoLogin.current = false; carregar() } }, 1500)
     setTimeout(() => clearInterval(t), 10 * 60_000)
   }
   const desconectar = async (r: RedeCfg) => {
