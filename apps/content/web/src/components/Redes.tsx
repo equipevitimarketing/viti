@@ -107,7 +107,7 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
                 {r.conexaoDisponivel
                   ? `Abre o login oficial do ${r.nomeConexao} numa janela pequena. Você autoriza lá e volta direto para cá. A Viti nunca vê a sua senha.`
                   : `Aguardando a aprovação do app da Viti no ${r.nomeConexao}. Deixe o perfil preenchido: quando liberar, é só clicar em conectar.`}
-              </p>
+              </p>}
             </div>
           )}
         </div>
