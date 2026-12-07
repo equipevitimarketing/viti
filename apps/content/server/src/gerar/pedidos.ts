@@ -47,7 +47,7 @@ function blocoGuia(g: GuiaMarca) {
     g.vocabularioEvitar.length && `- Evitar: ${g.vocabularioEvitar.join("; ")}`,
     g.frasesExemplo.length && `- Frases reais da marca (imite o jeito, não copie):\n${g.frasesExemplo.map((f) => `  "${f}"`).join("\n")}`,
     `- Estilo visual: ${g.estiloVisual}`,
-    `- Fundo preferido nos slides: ${g.fundoPreferido}`,
+    "- Fundo dos slides: CLARO é o padrão da plataforma e vale ACIMA deste guia. Se o guia falar em alternar grafite e vinho, em fundo escuro ou em papel claro só num slide, ignore essa parte: use as cores escuras da marca só em 1 ou 2 slides de virada e na chamada final. A estrutura e o número de slides vêm do FORMATO, não do guia.",
     g.regras.length && `- Regras:\n${g.regras.map((r) => `  ${r}`).join("\n")}`,
   ].filter(Boolean).join("\n");
 }
@@ -89,6 +89,19 @@ export const modeloFixo = (c: Cliente): ModeloCarrossel | null => {
 };
 export const modeloCarrossel = (c: Cliente): ModeloCarrossel => modeloFixo(c) ?? "tweet";
 
+// Biblioteca Motion Fino: ilustrações de linha fina que o painel desenha nas cores da marca.
+const ELEMENTOS = `ILUSTRAÇÕES (biblioteca Motion Fino, linhas finas nas cores da marca). Em cada slide do miolo sem foto, escolha em "elemento" a ilustração que mostra a ideia; use em pelo menos 3 slides e varie. Os dados vão em "itens", sempre curtos (até 4 palavras cada):
+- grafico: evolução de um número. itens = 2 a 4 pontos "rótulo: valor", ex. ["2024: R$ 43 bi", "2040: R$ 79 bi"]. Só números do material.
+- fluxo: passo a passo ligado por uma linha com nós. itens = 3 a 5 passos.
+- conversa: balões de WhatsApp. itens = 2 ou 3 mensagens curtas do cliente ou do lead.
+- chips: etiquetas lado a lado. itens = 2 a 4 palavras-chave.
+- pessoas: bonecos de linha mostrando equipe ou gente; numero = quantos (2 a 6); itens[0] = o resultado ao lado, ex. "+ vendas".
+- relogio: tempo perdido (relógio riscado). itens[0] = rótulo curto, ex. "horas no braço".
+- escala: duas linhas que se afastam (uma sobe, outra fica). itens = [o que cresce, o que fica], ex. ["Vendas", "Equipe"].
+- comparacao: antes e depois em duas colunas separadas por um fio. itens = [antes, depois].
+- nenhum: sem ilustração (capa, chamada final ou slide só de frase).
+Com ilustração, o texto do slide fica ainda mais curto (1 frase) e a lista de itens não aparece em tópicos.`;
+
 // Regras que valem para os padrões aprovados (tweet e escuro): história, pouco texto e gente na capa.
 const BASE_STORY = `O FORMATO define a estrutura (ordem da história, layout, onde fica a foto, chamada final). As cores, o tom e os elementos visuais vêm SEMPRE da identidade da marca do cliente, quando ela existir. Nunca troque a identidade dele pelo vermelho, branco e preto dos exemplos.
 Regras do formato:
@@ -97,12 +110,14 @@ Regras do formato:
 - prova também curta: até 8 palavras.
 - realce: 1 a 3 palavras do título que levam a cor de destaque (copie o trecho exato do título).
 - prova: uma linha curta que sustenta o slide (dado do material, fonte, livro, resultado). Nunca invente número.
-- FUNDO DO MIOLO: a maioria dos slides de conteúdo com fundo "claro" (branco) e 1 ou 2 slides de virada ou alerta com fundo "escuro", para quebrar o ritmo. Nunca dois escuros seguidos.
+- FUNDO CLARO É O PADRÃO (vale acima do guia da marca): a maioria dos slides de conteúdo com fundo "claro" e 1 ou 2 slides de virada ou alerta com fundo "escuro", para quebrar o ritmo. Nunca dois escuros seguidos.
+${ELEMENTOS}
 - CAPA COM PESSOA, OBRIGATÓRIO: o slide 1 tem foto de uma pessoa (de preferência o dono do perfil) escolhida da lista de fotos. Se a lista não tiver nenhuma foto, use "nenhuma".`;
 
 const MODELOS: Record<ModeloCarrossel, (c: Cliente) => string> = {
   editorial: () => `Escreva o CARROSSEL de 7 slides (capa, 5 de conteúdo e chamada final), com texto e visual de cada slide.
-No miolo, a maioria dos slides com fundo "claro" e 1 ou 2 com fundo "escuro" ou "vinho" para quebrar o ritmo.
+FUNDO CLARO É O PADRÃO (vale acima do guia da marca): a capa e a maioria do miolo com fundo "claro"; só 1 ou 2 slides de virada e a chamada final com fundo "escuro" ou "vinho". Nunca dois escuros seguidos.
+${ELEMENTOS}
 Pouco texto: título de até 7 palavras e no máximo 2 frases curtas (até 20 palavras). Fonte grande, sem espaço vazio sobrando e sem texto pequeno. As cores vêm da identidade do cliente.`,
   tweet: (c) => `Escreva o CARROSSEL no modelo ESTILO TWEET, de 8 a 10 slides.
 Como o painel desenha: capa com a foto da pessoa ocupando o slide, cabeçalho de perfil (${c.linhaEditorial?.carrossel?.nome || c.nome}${c.linhaEditorial?.carrossel?.arroba ? `, @${c.linhaEditorial.carrossel.arroba.replace(/^@/, "")}` : ""}), eyebrow vira uma etiqueta vermelha curta (ex. "AGORA") e o texto da capa sai pequeno entre parênteses. Miolo com o mesmo cabeçalho (fundo branco, ou preto nos slides com fundo "escuro"), contador n/total, título em negrito com o realce na cor, 1 ou 2 frases, a linha de prova em negrito e, se houver foto, um cartão de prova com a imagem.
@@ -127,11 +142,12 @@ const VISUAL_CARROSSEL = `Controles visuais de cada slide (o painel desenha o sl
 - layout: capa | afirmacao | lista | numero | comparacao | cta.
 - alinhamento: topo | centro | base. Onde o bloco de texto fica na altura do slide. Slide com pouco texto fica vazio no topo; prefira centro ou base e preencha com texto e destaque.
 - tamanhoTitulo: padrao | grande.
-- fundo: escuro | vinho | claro.
+- fundo: claro (padrão) | escuro | vinho.
+- elemento: ilustração Motion Fino do slide (veja ILUSTRAÇÕES); os dados dela vão em itens.
 - destaque: frase de impacto em bloco com barra de cor. Use para dar corpo a slides de afirmação.
 - foto: id da lista de fotos, ou "nenhuma". A foto ocupa o fundo do slide.
 - realce e prova: veja as regras do modelo; no modelo editorial podem ficar vazios.
-- texto: até 45 palavras. Slide de conteúdo não deve ficar com metade da altura vazia: equilibre título, texto, destaque ou itens.`;
+- texto: até 20 palavras. Slide de conteúdo não deve ficar com metade da altura vazia: equilibre título, texto, destaque ou itens.`;
 
 const listaSlides = (n: number[]) => (n.length === 1 ? `o slide ${n[0]}` : `os slides ${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}`);
 

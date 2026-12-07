@@ -26,7 +26,7 @@ export const Slide = z.object({
   eyebrow: z.string().describe("Rótulo curto acima do título, ex. '01 · O problema'"),
   titulo: z.string().describe("Até 7 palavras"),
   texto: z.string().describe("No máximo 2 frases curtas, até 20 palavras; vazio se o layout não pedir"),
-  itens: z.array(z.string()).describe("Para lista/comparacao; vazio nos outros"),
+  itens: z.array(z.string()).describe("Itens da lista, da comparação ou os dados da ilustração (elemento); vazio se não houver"),
   numero: z.string().describe("Para layout numero (ex. 'R$ 79 bi'); vazio nos outros"),
   destaque: z.string().describe("Frase de impacto curta (até 14 palavras) mostrada em bloco com barra de cor; vazio se não houver"),
   foto: z.string().describe("Id de uma foto da lista de fotos disponíveis, ou 'nenhuma'"),
@@ -34,6 +34,7 @@ export const Slide = z.object({
   tamanhoTitulo: z.enum(["padrao", "grande"]),
   fundo: z.enum(["escuro", "vinho", "claro"]).describe("Cor de fundo do slide"),
   realce: z.string().describe("Trecho exato do título que sai na cor de destaque (1 a 3 palavras); vazio se não houver"),
+  elemento: z.enum(["nenhum", "grafico", "fluxo", "conversa", "chips", "pessoas", "relogio", "escala", "comparacao"]).describe("Ilustração Motion Fino do slide; os dados vão em itens"),
   prova: z.string().describe("Linha curta de prova ou autoridade (ex. 'aqui: 15 s de fala em 0,6 s' ou 'LIVRO: Hábitos Atômicos, James Clear'); vazio se não houver"),
 });
 export const Carrossel = z.object({

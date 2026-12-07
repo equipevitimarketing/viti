@@ -1,10 +1,11 @@
 import './slide.css'
+import { Elemento, Arcos, temElemento, type ElementoSlide } from './Elementos'
 
 export type DadosSlide = {
   layout: 'capa' | 'afirmacao' | 'lista' | 'numero' | 'comparacao' | 'cta'
   eyebrow: string; titulo: string; texto: string; itens: string[]; numero: string; foto: string
   destaque?: string; alinhamento?: 'topo' | 'centro' | 'base'; tamanhoTitulo?: 'padrao' | 'grande'; fundo?: 'escuro' | 'vinho' | 'claro'
-  realce?: string; prova?: string
+  realce?: string; prova?: string; elemento?: ElementoSlide
 }
 export type ModeloCarrossel = 'editorial' | 'tweet' | 'escuro'
 export type PerfilSlide = { modelo?: string; nome: string; arroba: string; verificado: boolean; foto: string | null }
@@ -38,7 +39,8 @@ export function Slide({ s, i, total, largura = 260, marca, modelo = 'editorial' 
   const escala = largura / 1080
   const foto = urlFoto(s.foto)
   // Peças antigas não têm fundo/alinhamento: usa o padrão de cada layout.
-  const fundo = s.fundo ?? (s.layout === 'cta' || s.layout === 'numero' ? 'vinho' : 'escuro')
+  const fundo = s.fundo ?? (s.layout === 'cta' ? 'vinho' : 'claro')
+  const el = !foto && temElemento(s.elemento)
   const alinhamento = s.alinhamento ?? (s.layout === 'capa' || s.layout === 'cta' ? 'base' : 'centro')
   const [antes, depois] = [s.itens.filter((_, k) => k % 2 === 0), s.itens.filter((_, k) => k % 2 === 1)]
   const cor = marca?.cor ?? '#E8112B'
@@ -47,21 +49,22 @@ export function Slide({ s, i, total, largura = 260, marca, modelo = 'editorial' 
 
   return (
     <div className="sv-moldura" style={{ width: largura, height: 1350 * escala }}>
-      <div className={`sv f-${fundo}${s.tamanhoTitulo === 'grande' ? ' grande' : ''}`} style={{ transform: `scale(${escala})`, ['--cor' as string]: cor }}>
+      <div className={`sv f-${fundo}${s.tamanhoTitulo === 'grande' ? ' grande' : ''}`} style={{ ...estilo(escala, marca), ['--cor' as string]: cor }}>
         {foto && <div className={`ph${s.layout === 'cta' ? ' top' : ''}`} style={{ backgroundImage: `url(${foto})` }} />}
         {!foto && <><div className="arco b" /><div className="arco" /></>}
-        {!foto && s.layout !== 'capa' && s.layout !== 'cta' && <div className="marca-dagua">{String(i + 1).padStart(2, '0')}</div>}
+        {!foto && !el && s.layout !== 'capa' && s.layout !== 'cta' && <div className="marca-dagua">{String(i + 1).padStart(2, '0')}</div>}
         <div className="in">
           <div className="eb"><i />{s.eyebrow}</div>
           <div className={`corpo a-${alinhamento}`}>
             {s.layout === 'cta' && foto && <div style={{ height: 380, flex: 'none' }} />}
-            <Titulo>{s.titulo}</Titulo>
+            <Titulo><ComRealce texto={s.titulo} realce={s.realce} /></Titulo>
             {s.layout === 'numero' && <div className="n">{s.numero}</div>}
             {s.texto && <p className="sub">{s.texto}</p>}
-            {s.layout === 'lista' && (
+            {el && <Elemento tipo={s.elemento} itens={s.itens} numero={s.numero} />}
+            {s.layout === 'lista' && !el && (
               <div className="rows">{s.itens.map((it, k) => <div className="row" key={k}><b>{String(k + 1).padStart(2, '0')}</b>{it}</div>)}</div>
             )}
-            {s.layout === 'comparacao' && (
+            {s.layout === 'comparacao' && !el && (
               <div className="vs">
                 <div><h3>Antes</h3>{antes.map((x, k) => <p key={k}>{x.replace(/^antes:\s*/i, '')}</p>)}</div>
                 <div><h3>Depois</h3>{depois.map((x, k) => <p key={k}>{x.replace(/^depois:\s*/i, '')}</p>)}</div>
@@ -108,19 +111,20 @@ function SlideTweet({ s, i, total, largura, marca }: Props) {
               {s.texto && <p className="tw-apoio">({s.texto.replace(/^\(|\)$/g, '')})</p>}
             </div>
           </div>
-        </> : <div className="tw-in">
+        </> : <>{(s.layout === 'cta' || s.fundo === 'escuro' || s.fundo === 'vinho') && <Arcos canto="bl" />}<div className="tw-in">
           <div className="tw-topo"><Cabecalho p={p} claro={!(s.fundo === 'escuro' || s.fundo === 'vinho')} /><span className="tw-n">{i + 1}/{total}</span></div>
           <div className="tw-corpo">
             <h2><ComRealce texto={s.titulo} realce={s.realce} /></h2>
             {s.texto && <p className="tw-txt">{s.texto}</p>}
-            {s.itens.length > 0 && <ul className="tw-itens">{s.itens.map((x, k) => <li key={k}>{x}</li>)}</ul>}
+            {s.itens.length > 0 && !temElemento(s.elemento) && <ul className="tw-itens">{s.itens.map((x, k) => <li key={k}>{x}</li>)}</ul>}
             {s.prova && <p className="tw-prova">{s.prova}</p>}
+            {!foto && s.layout !== 'cta' && <Elemento tipo={s.elemento} itens={s.itens} numero={s.numero} />}
             {s.layout === 'cta' && <span className="tw-cta">{s.destaque || 'Leia na íntegra'} →</span>}
             {foto && s.layout !== 'cta' && <div className="tw-cartao" style={{ backgroundImage: `url(${foto})` }} />}
             {!foto && s.destaque && s.layout !== 'cta' && <div className="tw-dq">{s.destaque}</div>}
           </div>
           <div className="tw-pontos">{Array.from({ length: total }, (_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>
-        </div>}
+        </div></>}
       </div>
     </div>
   )
@@ -144,18 +148,19 @@ function SlideEscuro({ s, i, total, largura, marca }: Props) {
               {s.texto && <p>{s.texto}</p>}
             </div>
           </div>
-        </> : <div className="ec-in">
+        </> : <>{(s.layout === 'cta' || s.fundo !== 'claro') && <Arcos canto="bl" />}<div className="ec-in">
           <div className="ec-topo"><img src={logo} alt="" /><span>{i + 1}/{total}</span></div>
           <div className="ec-corpo">
             {s.eyebrow && <div className="ec-eb">{s.eyebrow}</div>}
             <h2><ComRealce texto={s.titulo} realce={s.realce} /></h2>
             {s.texto && <p className="ec-txt">{s.texto}</p>}
-            {s.itens.length > 0 && <ul className="ec-itens">{s.itens.map((x, k) => <li key={k}>{x}</li>)}</ul>}
+            {s.itens.length > 0 && !temElemento(s.elemento) && <ul className="ec-itens">{s.itens.map((x, k) => <li key={k}>{x}</li>)}</ul>}
             {s.prova && <p className="ec-prova">{s.prova}</p>}
+            {!foto && s.layout !== 'cta' && <Elemento tipo={s.elemento} itens={s.itens} numero={s.numero} />}
             {s.layout === 'cta' && <span className="ec-cta">{s.destaque || 'Leia na íntegra'} →</span>}
             {foto && s.layout !== 'cta' && <div className="ec-quadro" style={{ backgroundImage: `url(${foto})` }} />}
           </div>
-        </div>}
+        </div></>}
       </div>
     </div>
   )

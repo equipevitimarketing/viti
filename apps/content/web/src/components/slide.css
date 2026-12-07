@@ -4,7 +4,7 @@
   width: 1080px; height: 1350px; position: absolute; top: 0; left: 0; transform-origin: top left; overflow: hidden; color: var(--texto);
   font-family: 'Plus Jakarta Sans', sans-serif; background: linear-gradient(158deg, #1b1d23 0%, #0e0f13 48%, #060708 100%); }
 .sv.f-vinho { background: linear-gradient(200deg, #2b0b12 0%, #140709 45%, #060708 100%); }
-.sv.f-claro { --texto: #121318; --suave: #4a4d56; --fio: rgba(18,19,24,.2); --apagado: #7d818b; background: linear-gradient(160deg, #f7f7f9 0%, #ececf0 60%, #e2e2e8 100%); }
+.sv.f-claro { --texto: #121318; --suave: #4a4d56; --fio: rgba(18,19,24,.2); --apagado: #7d818b; background: var(--claro, linear-gradient(160deg, #f7f7f9 0%, #ececf0 60%, #e2e2e8 100%)); }
 .sv.f-claro .foot img { filter: invert(1) hue-rotate(180deg); }
 .sv .ph { position: absolute; inset: 0; background-size: cover; background-position: center; filter: saturate(.85) contrast(1.05); }
 .sv .ph::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,7,8,.94) 0%, rgba(6,7,8,.78) 45%, rgba(6,7,8,.5) 100%); }
@@ -122,3 +122,46 @@
 .ec-claro .ec-prova { color: #6b6f78; }
 .ec-claro .ec-quadro { border-color: #0f1115; box-shadow: 0 24px 50px rgba(15,17,21,.18); }
 .ec-claro .ec-cta { color: #0f1115; }
+/* Biblioteca Motion Fino: ilustrações de linha fina nas cores da marca */
+.el { flex: 1 1 320px; min-height: 300px; display: flex; align-items: center; justify-content: flex-start; color: inherit; }
+.el-svg { width: 100%; height: 100%; max-height: 520px; overflow: visible; font-family: inherit; }
+.el-svg .fio { stroke: currentColor; stroke-opacity: .35; stroke-width: 2.5; }
+.el-svg .fio-2 { stroke: currentColor; stroke-opacity: .12; stroke-width: 2; stroke-dasharray: 2 10; stroke-linecap: round; }
+.el-svg .fio-forte, .el-svg .pessoa circle, .el-svg .pessoa path { stroke: currentColor; stroke-width: 4; fill: none; stroke-linecap: round; }
+.el-svg .traco { stroke: var(--cor); stroke-width: 6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.el-svg .traco.tracejado { stroke-dasharray: 16 14; }
+.el-svg .traco-cinza { stroke: currentColor; stroke-opacity: .4; stroke-width: 4; stroke-dasharray: 14 12; stroke-linecap: round; }
+.el-svg .risco { stroke: var(--cor); stroke-width: 10; stroke-linecap: round; }
+.el-svg .no { fill: var(--claro, #fff); stroke: var(--cor); stroke-width: 5; }
+.el-svg .no.cheio { fill: var(--cor); }
+.el-svg text { fill: currentColor; }
+.el-svg .el-valor { font-size: 52px; font-weight: 800; letter-spacing: -.02em; }
+.el-svg .el-rot { font-size: 38px; font-weight: 600; fill-opacity: .65; }
+.el-svg .el-grande { font-size: 64px; font-weight: 800; letter-spacing: -.02em; }
+.el-svg .cor { fill: var(--cor); }
+.el-fluxo { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; width: 100%; }
+.el-fluxo li { position: relative; padding: 0 0 40px 76px; font-size: 48px; font-weight: 700; line-height: 1.2; }
+.el-fluxo li::before { content: ""; position: absolute; left: 8px; top: 12px; width: 32px; height: 32px; border-radius: 50%; border: 4px solid var(--cor); background: var(--claro, #fff); box-sizing: border-box; z-index: 1; }
+.el-fluxo li.on::before { background: var(--cor); }
+.el-fluxo li::after { content: ""; position: absolute; left: 22px; top: 44px; bottom: -10px; width: 3px; background: currentColor; opacity: .22; }
+.el-fluxo li:last-child { padding-bottom: 0; }
+.el-fluxo li:last-child::after { display: none; }
+.el-conversa { display: grid; gap: 22px; width: 100%; }
+.el-conversa .bolha { justify-self: start; max-width: 78%; padding: 24px 32px; border-radius: 30px 30px 30px 8px; background: rgba(127,127,127,.12); border: 2px solid rgba(127,127,127,.2); font-size: 44px; font-weight: 600; line-height: 1.25; }
+.el-conversa .bolha.dir { justify-self: end; border-radius: 30px 30px 8px 30px; background: var(--cor); border-color: var(--cor); color: #fff; }
+.el-chips { display: flex; flex-wrap: wrap; gap: 18px; }
+.el-chips span { padding: 22px 40px; border: 3px solid var(--cor); border-radius: 999px; font-size: 48px; font-weight: 700; }
+.el-chips span:first-child { background: var(--cor); color: #fff; }
+.el-vs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+.el-vs > div { display: grid; gap: 14px; align-content: start; font-size: 52px; font-weight: 800; line-height: 1.15; letter-spacing: -.01em; padding-right: 36px; opacity: .55; }
+.el-vs > div + div { padding: 0 0 0 40px; border-left: 3px solid var(--cor); opacity: 1; }
+.el-vs small { font-size: 30px; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; opacity: .7; }
+.el-vs .cor { color: var(--cor); }
+.el-arcos { position: absolute; top: 0; right: 0; width: 520px; height: 520px; pointer-events: none; z-index: 0; }
+.el-arcos.bl { top: auto; right: auto; bottom: 0; left: 0; transform: rotate(180deg); }
+.el-arcos circle { fill: none; stroke: currentColor; stroke-opacity: .14; stroke-width: 2; }
+.el-arcos .q { fill: var(--cor); }
+.tw-escuro .el-svg .no, .ec .el-svg .no { fill: var(--escuro, #0b0c0f); }
+.sv .in, .tw-in, .ec-in { z-index: 1; }
+.ec-claro .el-svg .no { fill: var(--claro, #fff); }
+.f-escuro .el-svg .no, .f-vinho .el-svg .no { fill: transparent; }
