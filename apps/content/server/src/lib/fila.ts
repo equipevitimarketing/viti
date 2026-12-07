@@ -12,3 +12,7 @@ export type TarefaGeracao =
   | { etapa: "marca"; empresaId: string };
 
 export const filaGeracao = new Queue<TarefaGeracao>("geracao", { connection: conexao });
+
+// Montagem de vídeo (voz e clone no HeyGen, print da fonte, render): fila própria, um por vez no container de render.
+export type TarefaVideo = { pecaId: string; versao: number };
+export const filaVideo = new Queue<TarefaVideo>("video", { connection: conexao });

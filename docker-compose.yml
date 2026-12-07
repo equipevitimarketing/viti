@@ -33,18 +33,22 @@ services:
     restart: unless-stopped
     cpus: 0.5
     mem_limit: 384m
-  # Entra na fase 3 (carrossel com Playwright) e na fase 4 (vídeo com ffmpeg).
-  # content-render:
-  #   build: .
-  #   env_file: apps/content/server/.env
-  #   environment:
-  #     RENDER_CONCORRENCIA: "1"   # um render por vez; o resto espera na fila
-  #   command: npm run render -w server
-  #   depends_on: [redis]
-  #   restart: unless-stopped
-  #   cpus: 1.0          # NVMe 4: no máximo 1 dos 2 vCPU. NVMe 8: pode subir para 2.5
-  #   mem_limit: 1536m   # NVMe 8: 3g
-  #   cpu_shares: 256    # cede a CPU para o painel quando os dois disputam
+  # Montagem de vídeo (HeyGen, print da fonte, Chromium + ffmpeg): um vídeo por vez, prioridade baixa.
+  content-render:
+    build: .
+    env_file: apps/content/server/.env
+    environment:
+      RENDER_CONCORRENCIA: "1"   # um render por vez; o resto espera na fila
+      DADOS_DIR: /dados
+    volumes:
+      - dados:/dados
+    command: npm run render -w server
+    depends_on: [mysql, redis]
+    restart: unless-stopped
+    shm_size: 512m     # Chromium usa /dev/shm
+    cpus: 1.0          # NVMe 4: no máximo 1 dos 2 vCPU. NVMe 8: pode subir para 2.5
+    mem_limit: 1536m   # NVMe 8: 3g
+    cpu_shares: 256    # cede a CPU para o painel quando os dois disputam
   caddy:
     image: caddy:2.8
     ports: ["80:80", "443:443", "443:443/udp"]

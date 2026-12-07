@@ -147,3 +147,38 @@ ${alvo}${blocoAjustes(anterior, ajustes, refazer)}`;
 export const PEDIDO_GUIA = `Estes são os materiais de marca de um cliente da agência: documentos, imagens (logo, fotos, posts de referência) e textos que ele escreveu.
 Estude tudo e monte o guia de marca dele: como fala, como estrutura os textos, que palavras usa e evita, como são as peças visuais e quais são as cores.
 Baseie cada item só no que está nos materiais. Quando algo não aparecer, diga isso em "lacunas" em vez de inventar.`;
+
+export type FonteOpiniao = { url?: string; veiculo?: string; titulo?: string; data?: string; resumo?: string };
+
+const REGRAS_VIDEO = (modo: "clone" | "narrado") => `Regras do vídeo ${modo === "clone" ? "de OPINIÃO com o CLONE do dono do perfil (ele aparece recortado no canto inferior direito, o fato comentado ocupa o fundo)" : "NARRADO (voz do dono, sem rosto; o print da notícia fica fixado no topo e as peças de motion ilustram a fala embaixo)"}:
+- Formato Reels 9:16, 45 a 60 segundos. Fala em primeira pessoa, como o dono do perfil comentando o fato: gancho forte na primeira frase (até 12 palavras), o fato em uma ou duas frases, a opinião com argumento, o que isso muda para o público, e a chamada no fim.
+- Seja fiel à fonte: não invente número, data, nome de tribunal, número de processo ou detalhe que não esteja no material. Opinião é opinião: deixe claro o que é fato e o que é a sua leitura.
+- Comente decisões e matérias com responsabilidade (para advogados, siga o Provimento 205/2021 da OAB: informativo, sem promessa de resultado, sem captação).
+- Cenas: cada peça entra na palavra falada que ela ilustra. "inicio", "fim" e "entra" precisam ser trechos copiados EXATAMENTE da fala, na ordem em que aparecem.
+- Tipos de cena:
+  manchete (1 a 3 linhas grandes; a 1ª linha até 14 caracteres) | lista (enumeração falada) | numero (só número que a fala diz) | comparacao (barras) | tela_cheia (virada de ideia; no máximo 2 por vídeo) | destaque_fonte (aproxima e marca a manchete no print da fonte; use 1 vez, quando a fala cita a notícia ou a decisão) | mostrar_imagem (troca a imagem do fato pela imagem enviada de índice N; -1 volta ao print) | cta (chamada final).
+- Uma peça a cada 4 a 7 segundos; nunca duas peças de texto ao mesmo tempo; deixe trechos de 2 s ou mais sem peça para respirar.
+- Textos da tela resumem a fala (não copie frases longas), até 22 caracteres por linha.`;
+
+export const pedidoVideo = (
+  modo: "clone" | "narrado", c: Cliente, r: Respostas, e: Estrategia, fonte: FonteOpiniao | null, imagens: string[], artigo: string | null,
+  anterior?: unknown, ajustes: Ajuste[] = [], refazer = false,
+) => `${blocoCliente(c)}
+
+Respostas do cliente:
+- Tema: ${r.tema}
+- Público: ${r.publico}
+- CTA: ${r.cta}
+- Material: ${r.material || "(nenhum)"}
+
+Estratégia aprovada:
+${JSON.stringify(e, null, 2)}
+
+FATO COMENTADO (base da opinião):
+${fonte ? [fonte.veiculo && `- Veículo/fonte: ${fonte.veiculo}`, fonte.titulo && `- Manchete: ${fonte.titulo}`, fonte.data && `- Data: ${fonte.data}`, fonte.url && `- Link: ${fonte.url}`, fonte.resumo && `- Texto da fonte (trecho):\n${fonte.resumo}`].filter(Boolean).join("\n") : "(o cliente não informou link; use o tema e o material)"}
+${artigo ? `\nArtigo da produção (a opinião do vídeo é a mesma do artigo, em versão falada e curta):\n${artigo.slice(0, 12000)}\n` : ""}
+Imagens enviadas pelo cliente para o fundo do vídeo: ${imagens.length ? imagens.map((n, i) => `${i}: ${n}`).join("; ") : "nenhuma (use só o print da fonte)"}
+
+${REGRAS_VIDEO(modo)}
+
+Escreva o ROTEIRO e o PLANO DE CENAS do vídeo.${blocoAjustes(anterior, ajustes, refazer)}`;

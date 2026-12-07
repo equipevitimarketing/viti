@@ -30,6 +30,10 @@ model Producao {
   respostaEmAudio Boolean @default(false)
   // Instruções só desta produção (briefing extra, "skill" colada). Valem acima do padrão do cliente.
   instrucoes String? @db.Text
+  // Vídeo: "clone" (opinião com o clone HeyGen no canto), "narrado" (voz + print da notícia fixado) ou vazio (bruto enviado).
+  videoModo  String?
+  // Fato que o vídeo/artigo de opinião comenta: { url, veiculo, titulo, data }
+  fonte      Json?
   criadoEm   DateTime @default(now())
   pecas      Peca[]
 
@@ -109,6 +113,11 @@ model ConfigIA {
   modeloTexto  String?
   modeloMarca  String?
   modeloVideo  String?
+  // Clone e voz do HeyGen do dono do perfil (ids não são segredo; a chave fica no .env)
+  heygenAvatarId   String?
+  heygenAvatarNome String?
+  heygenVozId      String?
+  heygenVozNome    String?
   atualizadoEm DateTime @updatedAt
 }
 

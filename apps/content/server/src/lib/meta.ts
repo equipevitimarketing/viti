@@ -83,3 +83,27 @@ export async function paginasMeta(tokenUsuario: string) {
   } while (depois);
   return paginas;
 }
+
+// Reels no Instagram: contêiner REELS com o MP4 público, espera o processamento e publica.
+export async function publicarReelInstagram(igId: string, token: string, videoUrl: string, legenda: string, capaUrl?: string) {
+  const c = await graph<{ id: string }>(`${igId}/media`, {
+    media_type: "REELS", video_url: videoUrl, caption: legenda, share_to_feed: "true", access_token: token,
+    ...(capaUrl ? { cover_url: capaUrl } : {}),
+  }, "POST");
+  for (let i = 0; ; i++) {
+    const s = await graph<{ status_code: string; status?: string }>(c.id, { fields: "status_code,status", access_token: token });
+    if (s.status_code === "FINISHED") break;
+    if (s.status_code === "ERROR" || s.status_code === "EXPIRED") throw new Error(`Instagram recusou o vídeo: ${s.status ?? s.status_code}`);
+    if (i > 100) throw new Error("O Instagram demorou mais de 8 minutos para processar o vídeo. Tente publicar de novo.");
+    await espera(5000);
+  }
+  const pub = await graph<{ id: string }>(`${igId}/media_publish`, { creation_id: c.id, access_token: token }, "POST");
+  const info = await graph<{ permalink?: string }>(pub.id, { fields: "permalink", access_token: token }).catch(() => ({ permalink: undefined }));
+  return { id: pub.id, link: info.permalink ?? null };
+}
+
+// Vídeo na Página do Facebook (a Meta baixa o MP4 da URL pública).
+export async function publicarVideoFacebook(paginaId: string, token: string, videoUrl: string, texto: string) {
+  const v = await graph<{ id: string }>(`${paginaId}/videos`, { file_url: videoUrl, description: texto, access_token: token }, "POST");
+  return { id: v.id, link: `https://www.facebook.com/${paginaId}/videos/${v.id}` };
+}

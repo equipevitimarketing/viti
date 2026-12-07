@@ -6,6 +6,7 @@ import Usuarios from './Usuarios'
 import { CampoTexto } from '../components/Microfone'
 import Marca from '../components/Marca'
 import ConfigIA from '../components/ConfigIA'
+import ConfigClone from '../components/Clone'
 import Redes from '../components/Redes'
 
 const PASSOS = [
@@ -66,7 +67,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(4)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
     4: <><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
-    5: <><ConfigIA empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
+    5: <><ConfigIA empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
     6: <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />,
   }
 

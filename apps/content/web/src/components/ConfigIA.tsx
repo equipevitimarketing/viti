@@ -7,7 +7,7 @@ type Dados = { modelos: Modelo[]; padrao: string; podeEditar: boolean; texto: st
 const ETAPAS = [
   { id: 'texto', nome: 'Textos e peças', dica: 'Estratégia, artigo, carrossel e legendas' },
   { id: 'marca', nome: 'Aprendizado da marca', dica: 'Leitura dos materiais da identidade' },
-  { id: 'video', nome: 'Edição de vídeo', dica: 'Plano de cortes e motion do Reels (quando a etapa de vídeo entrar)' },
+  { id: 'video', nome: 'Edição de vídeo', dica: 'Roteiro e plano de cenas dos vídeos (clone e narrado)' },
 ] as const
 
 // Qual modelo do Claude este cliente usa em cada etapa.

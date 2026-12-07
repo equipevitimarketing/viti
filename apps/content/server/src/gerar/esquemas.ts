@@ -64,3 +64,31 @@ export const GuiaMarca = z.object({
   lacunas: z.string().describe("O que faltou no material para conhecer melhor a marca; vazio se nada"),
 });
 export type GuiaMarca = z.infer<typeof GuiaMarca>;
+
+// Vídeo de opinião (clone do dono no canto) ou narrado (print da notícia fixado): roteiro + plano de cenas.
+// As cenas apontam trechos EXATOS da fala; o motor encontra o tempo de cada palavra na voz gerada.
+export const CenaVideo = z.object({
+  tipo: z.enum(["manchete", "lista", "numero", "comparacao", "tela_cheia", "destaque_fonte", "mostrar_imagem", "cta"]),
+  inicio: z.string().describe("Trecho EXATO da fala (2 a 5 palavras seguidas, copiadas da fala) onde a peça entra"),
+  fim: z.string().describe("Trecho EXATO da fala (2 a 5 palavras) em cujo final a peça sai"),
+  linhas: z.array(z.object({
+    texto: z.string().describe("Texto curto da tela, até 22 caracteres, resumo da fala"),
+    entra: z.string().describe("Trecho EXATO da fala (1 a 4 palavras) em que esta linha aparece"),
+  })).describe("manchete: 1 a 3 linhas; lista: 2 a 4 itens; tela_cheia: 1 a 3 linhas; cta: 1 a 2 linhas; vazio nos outros tipos"),
+  destaque: z.string().describe("Palavra das linhas que fica em vermelho; vazio se nenhuma"),
+  rotulo: z.string().describe("numero: legenda do número (até 30 caracteres); tela_cheia: rótulo pequeno acima (até 20); vazio nos outros"),
+  numero: z.string().describe("Só no tipo numero: o número FALADO, ex. '70%', 'R$ 2,4 mi', '5 anos'; vazio nos outros"),
+  barras: z.array(z.object({ rotulo: z.string(), valor: z.number().describe("0 a 100"), vermelho: z.boolean(), entra: z.string() })).describe("Só em comparacao: 2 ou 3 barras; vazio nos outros"),
+  tema: z.enum(["escuro", "claro", "vermelho"]).describe("Só em tela_cheia; escuro é o padrão"),
+  imagem: z.number().describe("Só em mostrar_imagem: índice da imagem enviada (0, 1...) ou -1 para voltar ao print da fonte"),
+});
+export const RoteiroVideo = z.object({
+  titulo: z.string().describe("Título interno do vídeo"),
+  fala: z.string().describe("Texto falado completo, em português do Brasil, 110 a 160 palavras (45 a 60 segundos), frases curtas, sem emojis, sem hashtags, números escritos como se falam quando forem ditos (ex. 'setenta por cento')"),
+  kicker: z.string().describe("Faixa vermelha do gancho, até 3 palavras, ex. 'DECISÃO DO STJ'"),
+  palavrasChave: z.array(z.string()).describe("3 a 6 palavras da fala que ficam em vermelho na legenda"),
+  cenas: z.array(CenaVideo).describe("6 a 10 cenas em ordem cronológica, uma peça visual a cada 4 a 7 segundos"),
+  fraseFinal: z.string().describe("Frase curta da tela final (até 28 caracteres)"),
+  destaqueFinal: z.string().describe("Palavra da frase final em vermelho"),
+});
+export type RoteiroVideo = z.infer<typeof RoteiroVideo>;
