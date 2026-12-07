@@ -112,7 +112,7 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
         </div>
       )}
 
-      <Publicacao producao={p} carrossel={carrossel} legenda={legendas.find((l) => l.rede === 'instagram')} legendaLinkedin={legendas.find((l) => l.rede === 'linkedin')} aprovadas={aprovadas} total={pecasTexto.length} aoMudar={carregar} />
+      <Publicacao producao={p} carrossel={carrossel} artigo={artigo} legenda={legendas.find((l) => l.rede === 'instagram')} legendaLinkedin={legendas.find((l) => l.rede === 'linkedin')} aprovadas={aprovadas} total={pecasTexto.length} aoMudar={carregar} />
     </>
   )
 }

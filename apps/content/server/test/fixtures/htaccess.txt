@@ -1,0 +1,18 @@
+# Regras manuais do site
+RewriteEngine On
+RewriteRule ^blog-viti/?$ /lp/blog.html [L]
+RewriteRule ^crm-para-advogados-whatsapp/?$   /lp/crm-para-advogados-whatsapp.html [L]
+  RewriteRule ^links$ /links/ [R=301,L]
+
+# BEGIN WordPress
+# As diretivas (linhas) entre "BEGIN WordPress" e "END WordPress" são
+# geradas dinamicamente e só deverão ser modificadas através de filtros do WordPress.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteBase /
+RewriteRule ^index\.php$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.php [L]
+</IfModule>
+# END WordPress

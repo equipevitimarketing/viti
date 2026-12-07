@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ErroApi, NOME_REDE, type Peca, type Producao } from '../api'
 import { slidesEmJpeg } from './exportarSlides'
+import { capaEmJpeg } from './capaArtigo'
 import { Avatar, IconeRede } from './IconeRede'
 
 type Dados = {
   podePublicar: boolean
   redes: { rede: 'instagram' | 'facebook' | 'linkedin'; ativa: boolean; conectada: boolean; conta: string | null; foto: string | null }[]
-  publicacoes: { id: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string }[]
+  site?: { configurado: boolean; dominio: string | null }
+  publicacoes: { id: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string; etapas?: Etapa[] | null }[]
 }
-const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook' }
+type Etapa = { nome: string; ok: boolean | null; detalhe?: string }
+const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook', site: 'Site' }
 
 // Publica o carrossel aprovado no Instagram e na Página do Facebook do cliente, sempre com confirmação.
-export default function Publicacao({ producao, carrossel, legenda, legendaLinkedin, aprovadas, total, aoMudar }: {
-  producao: Producao; carrossel?: Peca; legenda?: Peca; legendaLinkedin?: Peca; aprovadas: number; total: number; aoMudar: () => void
+export default function Publicacao({ producao, carrossel, artigo, legenda, legendaLinkedin, aprovadas, total, aoMudar }: {
+  producao: Producao; carrossel?: Peca; artigo?: Peca; legenda?: Peca; legendaLinkedin?: Peca; aprovadas: number; total: number; aoMudar: () => void
 }) {
   const [d, setD] = useState<Dados | null>(null)
   const [ocupado, setOcupado] = useState('')
@@ -47,14 +50,68 @@ export default function Publicacao({ producao, carrossel, legenda, legendaLinked
     } catch (x: any) { setMsg(x.message) } finally { setOcupado(''); carregar() }
   }
 
+  // --- Artigo no site do cliente (cPanel) ---
+  const [etapasSite, setEtapasSite] = useState<{ etapas: Etapa[]; titulo: string; erro?: boolean } | null>(null)
+  const enviarSite = async (simular: boolean) => {
+    if (!artigo?.conteudo || !d?.site?.dominio) return
+    const endereco = `${d.site.dominio.replace(/\/$/, '')}/${artigo.conteudo.slug}`
+    if (!simular && !confirm(`Publicar o artigo "${artigo.conteudo.titulo}" em ${endereco}?\n\nA página fica pública na hora e entra no blog e no sitemap. Antes de gravar, a plataforma guarda uma cópia de cada arquivo que muda e, se algo der errado, devolve tudo como estava.`)) return
+    setMsg(''); setEtapasSite(null)
+    try {
+      setOcupado(`site:${simular ? 'Simulando…' : 'Preparando a capa…'}`)
+      const fd = new FormData()
+      try { fd.append('capa', await capaEmJpeg(artigo.conteudo.titulo, producao.marca, d.site.dominio.replace(/^https?:\/\/(www\.)?/, '')), 'capa.jpg') } catch { /* sem capa, publica mesmo assim */ }
+      if (!simular) setOcupado('site:Publicando e conferindo no ar…')
+      const resp = await fetch(`/api/pecas/${artigo.id}/publicar-site${simular ? '?simular=1' : ''}`, { method: 'POST', body: fd, credentials: 'same-origin' })
+      const corpo = await resp.json().catch(() => ({}))
+      if (simular && resp.ok) {
+        const p = corpo.plano
+        setEtapasSite({ titulo: 'Simulação: nada foi gravado', etapas: [...corpo.etapas,
+          { nome: 'Endereço', ok: true, detalhe: p.url }, { nome: 'Arquivo', ok: true, detalhe: p.arquivo },
+          ...(p.rota ? [{ nome: 'Regra no .htaccess', ok: true, detalhe: p.rota }] : []),
+          { nome: 'Sitemap', ok: true, detalhe: p.sitemap ? 'entra a URL nova' : 'sem mudança' },
+          { nome: 'Lista do blog', ok: true, detalhe: p.blog ? 'entra no topo' : 'sem mudança' },
+          ...p.avisos.map((a: string) => ({ nome: 'Aviso', ok: null, detalhe: a }))] })
+        return
+      }
+      if (!resp.ok) { setEtapasSite({ titulo: simular ? 'A simulação encontrou um problema' : 'A publicação parou', etapas: corpo.etapas ?? [], erro: true }); throw new ErroApi(resp.status, corpo.erro ?? 'Não deu para publicar') }
+      setEtapasSite({ titulo: 'Publicado e conferido no ar', etapas: corpo.etapas })
+      setMsg(`Publicado no site: ${corpo.link}${corpo.avisos?.length ? ` · ${corpo.avisos.join(' ')}` : ''}`)
+      aoMudar()
+    } catch (x: any) { setMsg(x.message) } finally { setOcupado(''); carregar() }
+  }
+
   const visiveis = d?.redes.filter((r) => r.ativa || r.conectada) ?? []
   const feita = (rede: string) => d?.publicacoes.find((x) => x.rede === rede && x.status === 'publicada')
 
   return (
     <div className="cartao peca">
       <div className="peca-topo"><h2>Publicação</h2><span className="rotulo">{aprovadas} de {total} peças aprovadas</span></div>
-      {d && visiveis.length === 0 && <p className="sub" style={{ fontSize: 14 }}>Nenhuma rede ligada. Marque e conecte Instagram ou Facebook em Configurações, passo 2.</p>}
+      {d && visiveis.length === 0 && !artigo && <p className="sub" style={{ fontSize: 14 }}>Nenhuma rede ligada. Marque e conecte Instagram ou Facebook em Configurações, passo 2.</p>}
       <div className="pub-grade">
+        {d && artigo && (() => {
+          const ja = feita('site')
+          const esta = ocupado.startsWith('site:')
+          const motivo = !d.site?.configurado ? 'Conecte o site em Configurações, passo 2' : !okPeca(artigo) ? 'Aprove o artigo' : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
+          return (
+            <div className={`pub-rede${ja ? ' feita' : ''}${esta ? ' ocupada' : ''}`}>
+              <div className="pub-cab"><IconeRede rede="site" /><span>Site</span>
+                <em className={ja ? 'ok' : motivo ? '' : 'pronta'}>{ja ? 'Publicado' : esta ? 'Publicando' : motivo ? 'Aguardando' : 'Pronto'}</em></div>
+              <div className="pub-conta">
+                <Avatar nome={d.site?.dominio?.replace(/^https?:\/\/(www\.)?/, '') ?? 'Site'} tamanho={36} />
+                <div><strong>{d.site?.dominio?.replace(/^https?:\/\//, '') ?? 'Não conectado'}</strong><small>{ja ? `em ${new Date(ja.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : `Artigo + capa, blog e sitemap · /${artigo.conteudo?.slug ?? ''}`}</small></div>
+              </div>
+              {ja
+                ? <a className="btn-pub ver" href={ja.link ?? '#'} target="_blank" rel="noreferrer"><span>Ver artigo no site</span><i aria-hidden>↗</i></a>
+                : <button className="btn-pub" disabled={!!ocupado || !!motivo} onClick={() => enviarSite(false)}>
+                    <span>{esta ? ocupado.split(':')[1] : 'Publicar artigo'}</span><i aria-hidden>{esta ? '' : '→'}</i>
+                  </button>}
+              {!ja && d.site?.configurado && <button type="button" className="site-ajuda-btn" disabled={!!ocupado} onClick={() => enviarSite(true)}>Simular antes (não grava nada)</button>}
+              {ja && <button type="button" className="site-ajuda-btn" disabled={!!ocupado || !!motivo} onClick={() => enviarSite(false)}>Publicar de novo (atualiza a página)</button>}
+              {motivo && !ja && <small className="pub-motivo">{motivo}</small>}
+            </div>
+          )
+        })()}
         {d && visiveis.map((r) => {
           const ja = feita(r.rede)
           const esta = ocupado.startsWith(`${r.rede}:`)
@@ -78,8 +135,23 @@ export default function Publicacao({ producao, carrossel, legenda, legendaLinked
         })}
       </div>
       {msg && <p className={msg.startsWith('Publicado') ? 'sub' : 'erro-msg'} style={{ fontSize: 14 }}>{msg}</p>}
+      {(() => {
+        const ult = d?.publicacoes.find((x) => x.rede === 'site')
+        const mostrar = etapasSite ?? (ult?.etapas?.length && ult.status !== 'publicada' ? { titulo: ult.status === 'erro' ? 'Última tentativa no site parou' : 'Publicando no site…', etapas: ult.etapas, erro: ult.status === 'erro' } : null)
+        if (!mostrar) return null
+        return (
+          <div className={mostrar.erro ? 'erro-msg' : 'sub'} style={{ fontSize: 14 }}>
+            <strong>{mostrar.titulo}</strong>
+            <ul className="site-etapas">{mostrar.etapas.map((e, i) => (
+              <li key={i} className={e.ok === true ? 'ok' : e.ok === false ? 'falha' : 'andando'}>
+                <i aria-hidden>{e.ok === true ? '✓' : e.ok === false ? '✕' : '•'}</i><b>{e.nome}</b>{e.detalhe && <small>{e.detalhe}</small>}
+              </li>))}
+            </ul>
+          </div>
+        )
+      })()}
       {!prontoParaPublicar && visiveis.length > 0 && <p className="sub" style={{ fontSize: 13 }}>Os botões liberam quando o carrossel e a legenda do Instagram estiverem aprovados. Nada é publicado sem você confirmar.</p>}
-      {d && d.publicacoes.filter((x) => x.status === 'erro').slice(0, 3).map((x) => (
+      {d && d.publicacoes.filter((x) => x.status === 'erro' && x.rede !== 'site').slice(0, 3).map((x) => (
         <div key={x.id} className="erro-msg" style={{ fontSize: 13 }}>{NOME[x.rede]}, {new Date(x.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}: {x.erro}</div>
       ))}
     </div>

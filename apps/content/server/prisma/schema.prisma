@@ -150,8 +150,10 @@ model Publicacao {
   id         String   @id @default(cuid())
   producaoId String
   pecaId     String
-  rede       String   // instagram | facebook
+  rede       String   // instagram | facebook | linkedin | site
   status     String   // publicando | publicada | erro
+  // Passo a passo da publicação no site (o que foi feito, conferido e, se falhou, o que foi restaurado).
+  etapas     Json?
   externoId  String?
   link       String?  @db.Text
   erro       String?  @db.Text
