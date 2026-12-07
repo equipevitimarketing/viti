@@ -73,6 +73,8 @@ const NovaProducao = z.object({
   aguardarAnexos: z.boolean().default(false),
   // Vídeo: clone (opinião com o clone HeyGen), narrado (voz + motion + print fixado) ou vazio (bruto enviado pelo cliente)
   videoModo: z.enum(["clone", "narrado"]).optional(),
+  // Formato do carrossel só desta produção; ausente ou "automatico" = segue o cliente (ou alterna).
+  formatoCarrossel: z.enum(["automatico", "tweet", "escuro", "editorial"]).optional(),
   // Fato comentado no vídeo/artigo de opinião
   fonte: z.object({
     url: z.string().trim().max(2000).refine((u) => !u || /^https?:\/\//i.test(u), "O link da fonte precisa começar com http"),
@@ -103,12 +105,13 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
 
   const quando = dados.agendadaPara ? new Date(dados.agendadaPara) : null;
   const atraso = quando ? Math.max(0, quando.getTime() - Date.now()) : 0;
-  const { empresaId: _, agendadaPara: __, aguardarAnexos, fonte, videoModo, ...respostas } = dados;
+  const { empresaId: _, agendadaPara: __, aguardarAnexos, fonte, videoModo, formatoCarrossel, ...respostas } = dados;
   const temVideo = pecas.some((p) => p.tipo === "video");
   const producao = await db.producao.create({
     data: {
       ...respostas,
       videoModo: temVideo ? videoModo ?? null : null,
+      formatoCarrossel: formatoCarrossel && formatoCarrossel !== "automatico" ? formatoCarrossel : null,
       fonte: fonte && Object.values(fonte).some(Boolean) ? fonte : undefined,
       empresaId,
       criadoPorId: req.user.id,
@@ -830,14 +833,20 @@ async function marcaVisual(empresaId: string) {
   ]);
   const g = guia?.status === "pronto" ? (guia.guia as GuiaMarca) : null;
   const cor = g && /^#[0-9a-f]{6}$/i.test(g.corDestaque) ? g.corDestaque : null;
+  // Fundos dos formatos a partir da paleta da marca: a cor mais clara e a mais escura que ela usa.
+  const paleta = (g?.cores ?? []).map((x) => x.hex).filter((h) => /^#[0-9a-f]{6}$/i.test(h));
+  const luz = (h: string) => { const n = parseInt(h.slice(1), 16); return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); };
+  const ordem = [...paleta].sort((a, b) => luz(a) - luz(b));
+  const escuro = ordem[0] && luz(ordem[0]) < 60 ? ordem[0] : null;
+  const claro = ordem.length && luz(ordem[ordem.length - 1]) > 215 ? ordem[ordem.length - 1] : null;
   const logoUrl = logo ? `/api/marca/materiais/${logo.id}/arquivo` : null;
   // Cabeçalho de perfil do modelo "estilo tweet": nome, @, selo e foto escolhida no banco do cliente.
   const c = (empresa?.linhaEditorial as { carrossel?: { modelo?: string; nome?: string; arroba?: string; verificado?: boolean; fotoPerfil?: string } } | null)?.carrossel;
   const perfil = {
-    modelo: c?.modelo ?? "tweet", nome: c?.nome || empresa?.nome || "", arroba: (c?.arroba ?? "").replace(/^@/, ""), verificado: !!c?.verificado,
+    modelo: c?.modelo ?? "automatico", nome: c?.nome || empresa?.nome || "", arroba: (c?.arroba ?? "").replace(/^@/, ""), verificado: !!c?.verificado,
     foto: c?.fotoPerfil ? `/api/marca/materiais/${c.fotoPerfil}/arquivo` : logoUrl,
   };
-  return { cor, logo: logoUrl, perfil };
+  return { cor, claro, escuro, logo: logoUrl, perfil };
 }
 
 const TIPOS_ACEITOS: Record<string, string> = {
@@ -845,6 +854,12 @@ const TIPOS_ACEITOS: Record<string, string> = {
   ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".txt": "text/plain", ".md": "text/markdown",
 };
+
+app.get("/api/marca/:empresaId/visual", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  return marcaVisual(empresaId);
+});
 
 app.get("/api/marca/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };

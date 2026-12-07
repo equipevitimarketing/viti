@@ -4,6 +4,7 @@ import { api, type Eu } from '../api'
 import type { Empresa } from './Clientes'
 import { CampoTexto } from '../components/Microfone'
 import { SoltarArquivos, enviarAnexos, PAPEIS_ANEXO } from '../components/Anexos'
+import { FORMATOS } from '../components/PadraoCarrossel'
 
 type Formatos = Record<string, { nome: string; formatos: Record<string, string>; ativo: boolean; motivo?: string }>
 
@@ -40,6 +41,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   const [instrucoes, setInstrucoes] = useState('')
   // Vídeo: com o clone (opinião), narrado (voz + motion + print fixado) ou gravado pelo cliente
   const [videoModo, setVideoModo] = useState<'clone' | 'narrado' | 'gravado'>('clone')
+  const [formatoCarrossel, setFormatoCarrossel] = useState('automatico')
   const [fonte, setFonte] = useState({ url: '', veiculo: '', titulo: '', data: '' })
   const ir = useNavigate()
 
@@ -60,7 +62,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
     }
     try {
       const aguardarAnexos = pendentes.length > 0
-      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, videoModo: temVideo && videoModo !== 'gravado' ? videoModo : undefined, fonte: Object.values(fonte).some(Boolean) ? fonte : undefined, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
+      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, videoModo: temVideo && videoModo !== 'gravado' ? videoModo : undefined, formatoCarrossel: formatoCarrossel !== 'automatico' ? formatoCarrossel : undefined, fonte: Object.values(fonte).some(Boolean) ? fonte : undefined, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
       if (aguardarAnexos) {
         try {
           for (const { id: papel } of PAPEIS_ANEXO) {
@@ -75,6 +77,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   }
 
   const total = Object.values(escolha).flat().length
+  const temCarrossel = !!escolha.instagram?.includes('carrossel')
   const temVideo = !!(escolha.instagram?.includes('reels') || escolha.youtube?.includes('shorts') || escolha.tiktok?.includes('video'))
 
   return (
@@ -146,6 +149,21 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
           ))}
         </div>
       </div>
+
+      {temCarrossel && (
+        <div className="cartao" style={{ marginBottom: 24 }}>
+          <h2 style={{ marginBottom: 4 }}>Formato do carrossel</h2>
+          <p className="sub" style={{ marginBottom: 16, fontSize: 14 }}>No automático, o painel reveza os formatos a cada carrossel. As cores e os elementos vêm sempre da identidade da sua marca.</p>
+          <div className="modos-video">
+            {[{ id: 'automatico', nome: 'Automático', dica: 'Segue o padrão das Configurações, que por padrão reveza os formatos.' }, ...FORMATOS].map((m) => (
+              <label key={m.id} className={`modo-video${formatoCarrossel === m.id ? ' ativo' : ''}`}>
+                <input type="radio" name="formatoCarrossel" checked={formatoCarrossel === m.id} onChange={() => setFormatoCarrossel(m.id)} />
+                <strong>{m.nome}</strong><small>{m.dica}</small>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
 
       {temVideo && (
         <div className="cartao identidade" style={{ marginBottom: 24 }}>

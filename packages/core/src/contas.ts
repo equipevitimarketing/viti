@@ -50,7 +50,7 @@ const Linha = z.object({
   corPrincipal: z.string().default("#E8112B"),
   // Padrão de carrossel aprovado do cliente e o cabeçalho de perfil usado no modelo "estilo tweet".
   carrossel: z.object({
-    modelo: z.enum(["editorial", "tweet", "escuro"]).default("tweet"),
+    modelo: z.enum(["automatico", "editorial", "tweet", "escuro"]).default("automatico"),
     nome: z.string().trim().max(80).default(""),
     arroba: z.string().trim().max(60).default(""),
     verificado: z.boolean().default(false),

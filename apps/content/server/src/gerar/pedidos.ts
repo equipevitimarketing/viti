@@ -13,7 +13,7 @@ export type Ajuste = { versao: number; pedido: string; modo: "ajuste" | "refazer
 export type Cliente = {
   nome: string; slug: string; site: string | null;
   guia?: GuiaMarca | null; fotos?: FotoMarca[];
-  linhaEditorial: { tom?: string; publico?: string; pilares?: string[]; ctaPadrao?: string; evitar?: string; hashtags?: string[]; carrossel?: { modelo?: ModeloCarrossel; nome?: string; arroba?: string } } | null;
+  linhaEditorial: { tom?: string; publico?: string; pilares?: string[]; ctaPadrao?: string; evitar?: string; hashtags?: string[]; carrossel?: { modelo?: ModeloCarrossel | "automatico"; nome?: string; arroba?: string } } | null;
 };
 
 // Bloco do cliente: quem é, como fala e o que evitar.
@@ -81,12 +81,20 @@ Monte a estratégia de conteúdo desta produção.
 ${r.material || "(nenhum material extra)"}`;
 
 export type ModeloCarrossel = "editorial" | "tweet" | "escuro";
-export const modeloCarrossel = (c: Cliente): ModeloCarrossel => c.linhaEditorial?.carrossel?.modelo ?? "tweet";
+export const FORMATOS_CARROSSEL: ModeloCarrossel[] = ["tweet", "escuro", "editorial"];
+// Formato fixo escolhido pelo cliente, ou null quando é automático (o worker alterna).
+export const modeloFixo = (c: Cliente): ModeloCarrossel | null => {
+  const m = c.linhaEditorial?.carrossel?.modelo;
+  return m && m !== "automatico" ? m : null;
+};
+export const modeloCarrossel = (c: Cliente): ModeloCarrossel => modeloFixo(c) ?? "tweet";
 
 // Regras que valem para os padrões aprovados (tweet e escuro): história, pouco texto e gente na capa.
-const BASE_STORY = `Regras do padrão aprovado:
+const BASE_STORY = `O FORMATO define a estrutura (ordem da história, layout, onde fica a foto, chamada final). As cores, o tom e os elementos visuais vêm SEMPRE da identidade da marca do cliente, quando ela existir. Nunca troque a identidade dele pelo vermelho, branco e preto dos exemplos.
+Regras do formato:
 - Conte uma HISTÓRIA: gancho na capa, tese no slide 2, um item ou passo por slide (numerado), uma ressalva ou alerta perto do fim e a chamada final.
-- Pouco texto: título de até 8 palavras e no máximo 2 frases curtas por slide (até 28 palavras). Nada de parágrafo.
+- Pouco texto: título de até 7 palavras e no máximo 2 frases curtas por slide (até 20 palavras no total). Nada de parágrafo. O painel usa fonte GRANDE e o texto precisa preencher o slide sem sobrar espaço vazio e sem letra miúda; se a ideia não cabe, divida em outro slide em vez de encolher.
+- prova também curta: até 8 palavras.
 - realce: 1 a 3 palavras do título que levam a cor de destaque (copie o trecho exato do título).
 - prova: uma linha curta que sustenta o slide (dado do material, fonte, livro, resultado). Nunca invente número.
 - FUNDO DO MIOLO: a maioria dos slides de conteúdo com fundo "claro" (branco) e 1 ou 2 slides de virada ou alerta com fundo "escuro", para quebrar o ritmo. Nunca dois escuros seguidos.
@@ -94,7 +102,8 @@ const BASE_STORY = `Regras do padrão aprovado:
 
 const MODELOS: Record<ModeloCarrossel, (c: Cliente) => string> = {
   editorial: () => `Escreva o CARROSSEL de 7 slides (capa, 5 de conteúdo e chamada final), com texto e visual de cada slide.
-No miolo, a maioria dos slides com fundo "claro" e 1 ou 2 com fundo "escuro" ou "vinho" para quebrar o ritmo.`,
+No miolo, a maioria dos slides com fundo "claro" e 1 ou 2 com fundo "escuro" ou "vinho" para quebrar o ritmo.
+Pouco texto: título de até 7 palavras e no máximo 2 frases curtas (até 20 palavras). Fonte grande, sem espaço vazio sobrando e sem texto pequeno. As cores vêm da identidade do cliente.`,
   tweet: (c) => `Escreva o CARROSSEL no modelo ESTILO TWEET, de 8 a 10 slides.
 Como o painel desenha: capa com a foto da pessoa ocupando o slide, cabeçalho de perfil (${c.linhaEditorial?.carrossel?.nome || c.nome}${c.linhaEditorial?.carrossel?.arroba ? `, @${c.linhaEditorial.carrossel.arroba.replace(/^@/, "")}` : ""}), eyebrow vira uma etiqueta vermelha curta (ex. "AGORA") e o texto da capa sai pequeno entre parênteses. Miolo com o mesmo cabeçalho (fundo branco, ou preto nos slides com fundo "escuro"), contador n/total, título em negrito com o realce na cor, 1 ou 2 frases, a linha de prova em negrito e, se houver foto, um cartão de prova com a imagem.
 Use layout "capa" no slide 1, "cta" no último e "afirmacao" ou "lista" no miolo. O campo alinhamento é ignorado neste modelo.

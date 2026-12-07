@@ -19,6 +19,8 @@ model Producao {
   material   String   @db.Text
   // { blog: ["artigo"], instagram: ["carrossel","reels"], linkedin: [...], youtube: [...], tiktok: [...] }
   formatos   Json
+  // Formato do carrossel escolhido nesta produção (tweet | escuro | editorial); vazio = segue o cliente ou alterna.
+  formatoCarrossel String?
   // Estratégia gerada primeiro (ângulo, mensagens, slug, palavra-chave) e usada por todas as peças.
   estrategia Json?
   status     String   @default("gerando") // agendada | gerando | revisao | aprovada | publicada | erro

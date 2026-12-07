@@ -9,7 +9,7 @@ export type DadosSlide = {
 export type ModeloCarrossel = 'editorial' | 'tweet' | 'escuro'
 export type PerfilSlide = { modelo?: string; nome: string; arroba: string; verificado: boolean; foto: string | null }
 // Cor e logo do cliente (do guia de marca); sem elas, o padrão Viti.
-export type MarcaSlide = { cor: string | null; logo: string | null; perfil?: PerfilSlide }
+export type MarcaSlide = { cor: string | null; logo: string | null; claro?: string | null; escuro?: string | null; perfil?: PerfilSlide }
 
 const urlFoto = (foto: string) =>
   !foto || foto === 'nenhuma' ? null : foto.startsWith('a-') ? `/api/anexos/${foto.slice(2)}/arquivo` : foto.startsWith('m-') ? `/api/marca/materiais/${foto.slice(2)}/arquivo` : `/fotos/${foto}.jpg`
@@ -80,6 +80,12 @@ export function Slide({ s, i, total, largura = 260, marca, modelo = 'editorial' 
   )
 }
 
+// Cores da identidade do cliente (destaque e fundos); sem identidade, o padrão do formato.
+const estilo = (escala: number, m?: MarcaSlide) => ({
+  transform: `scale(${escala})`, ['--cor' as string]: m?.cor ?? '#E8112B',
+  ...(m?.claro ? { ['--claro' as string]: m.claro } : {}), ...(m?.escuro ? { ['--escuro' as string]: m.escuro } : {}),
+})
+
 type Props = { s: DadosSlide; i: number; total: number; largura: number; marca?: MarcaSlide }
 const perfilDe = (m?: MarcaSlide): PerfilSlide => m?.perfil ?? { nome: 'Vitimarketing', arroba: 'vitimarketing', verificado: false, foto: m?.logo ?? null }
 
@@ -91,7 +97,7 @@ function SlideTweet({ s, i, total, largura, marca }: Props) {
   const capa = s.layout === 'capa' || i === 0
   return (
     <div className="sv-moldura" style={{ width: largura, height: 1350 * escala }}>
-      <div className={`sv tw${capa ? ' tw-capa' : s.fundo === 'escuro' || s.fundo === 'vinho' ? ' tw-escuro' : ''}`} style={{ transform: `scale(${escala})`, ['--cor' as string]: marca?.cor ?? '#E8112B' }}>
+      <div className={`sv tw${capa ? ' tw-capa' : s.fundo === 'escuro' || s.fundo === 'vinho' ? ' tw-escuro' : ''}`} style={estilo(escala, marca)}>
         {capa ? <>
           {foto ? <div className="tw-foto" style={{ backgroundImage: `url(${foto})` }} /> : <div className="tw-foto vazia" />}
           <div className="tw-in">
@@ -128,7 +134,7 @@ function SlideEscuro({ s, i, total, largura, marca }: Props) {
   const capa = s.layout === 'capa' || i === 0
   return (
     <div className="sv-moldura" style={{ width: largura, height: 1350 * escala }}>
-      <div className={`sv ec${capa ? ' ec-capa' : s.fundo === 'claro' ? ' ec-claro' : ''}`} style={{ transform: `scale(${escala})`, ['--cor' as string]: marca?.cor ?? '#E8112B' }}>
+      <div className={`sv ec${capa ? ' ec-capa' : s.fundo === 'claro' ? ' ec-claro' : ''}`} style={estilo(escala, marca)}>
         {capa ? <>
           {foto ? <div className="ec-foto" style={{ backgroundImage: `url(${foto})` }} /> : <div className="ec-foto vazia" />}
           <div className="ec-in">

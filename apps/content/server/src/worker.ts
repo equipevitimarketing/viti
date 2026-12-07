@@ -6,7 +6,7 @@ import { atualizarStatusProducao } from "./lib/status.js";
 import { conexao, filaGeracao, type TarefaGeracao } from "./lib/fila.js";
 import { gerarEstruturado, modoDemo } from "./gerar/claude.js";
 import { Artigo, Carrossel, Estrategia, GuiaMarca, Legenda, RoteiroVideo } from "./gerar/esquemas.js";
-import { PEDIDO_GUIA, modeloCarrossel, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao, type ModeloCarrossel } from "./gerar/pedidos.js";
+import { FORMATOS_CARROSSEL, PEDIDO_GUIA, modeloCarrossel, modeloFixo, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao, type ModeloCarrossel } from "./gerar/pedidos.js";
 import { filaVideo } from "./lib/fila.js";
 import { lerFonte } from "./video/lerFonte.js";
 import { IMAGENS } from "./lib/marca.js";
@@ -50,6 +50,17 @@ async function rodarEstrategia(producaoId: string) {
   }
 }
 
+// Próximo formato da fila: o seguinte ao do último carrossel gerado para este cliente.
+async function proximoFormato(empresaId: string, pecaId: string): Promise<ModeloCarrossel> {
+  const ultimos = await db.peca.findMany({
+    where: { tipo: "carrossel", id: { not: pecaId }, producao: { empresaId } },
+    orderBy: { criadoEm: "desc" }, take: 10, select: { conteudo: true },
+  });
+  const ultimo = ultimos.map((x) => (x.conteudo as { modelo?: ModeloCarrossel } | null)?.modelo).find(Boolean);
+  const i = ultimo ? FORMATOS_CARROSSEL.indexOf(ultimo) : -1;
+  return FORMATOS_CARROSSEL[(i + 1) % FORMATOS_CARROSSEL.length];
+}
+
 async function rodarPeca(pecaId: string) {
   const antes = await db.peca.findUniqueOrThrow({ where: { id: pecaId } });
   if (antes.tipo === "video") return rodarRoteiroVideo(pecaId);
@@ -71,6 +82,16 @@ async function rodarPeca(pecaId: string) {
     const comFotos = { ...cliente, fotos: [...(cliente.fotos ?? []), ...anexos.fotos] };
     // Mexer só em alguns slides mantém o modelo com que o carrossel foi feito.
     const parcial = !!ajustes[ajustes.length - 1]?.slides?.length;
+    // Formato escolhido na própria produção vale acima do padrão do cliente.
+    if (peca.tipo === "carrossel" && !parcial && p.formatoCarrossel) {
+      comFotos.linhaEditorial = { ...(comFotos.linhaEditorial ?? {}), carrossel: { ...(comFotos.linhaEditorial?.carrossel ?? {}), modelo: p.formatoCarrossel as ModeloCarrossel } };
+    }
+    if (peca.tipo === "carrossel" && !parcial && !modeloFixo(comFotos)) {
+      // Automático: alterna os formatos a cada carrossel do cliente. Refazer o mesmo carrossel mantém o formato dele.
+      const atual = (peca.conteudo as { modelo?: ModeloCarrossel } | null)?.modelo;
+      const modelo = peca.versao > 1 && atual ? atual : await proximoFormato(p.empresaId, peca.id);
+      comFotos.linhaEditorial = { ...(comFotos.linhaEditorial ?? {}), carrossel: { ...(comFotos.linhaEditorial?.carrossel ?? {}), modelo } };
+    }
     if (peca.tipo === "carrossel" && parcial) {
       const modelo = ((peca.conteudo as { modelo?: ModeloCarrossel } | null)?.modelo) ?? "editorial";
       comFotos.linhaEditorial = { ...(comFotos.linhaEditorial ?? {}), carrossel: { ...(comFotos.linhaEditorial?.carrossel ?? {}), modelo } };

@@ -24,8 +24,8 @@ export type Artigo = z.infer<typeof Artigo>;
 export const Slide = z.object({
   layout: z.enum(["capa", "afirmacao", "lista", "numero", "comparacao", "cta"]),
   eyebrow: z.string().describe("Rótulo curto acima do título, ex. '01 · O problema'"),
-  titulo: z.string().describe("Até 9 palavras"),
-  texto: z.string().describe("Até 45 palavras; vazio se o layout não pedir"),
+  titulo: z.string().describe("Até 7 palavras"),
+  texto: z.string().describe("No máximo 2 frases curtas, até 20 palavras; vazio se o layout não pedir"),
   itens: z.array(z.string()).describe("Para lista/comparacao; vazio nos outros"),
   numero: z.string().describe("Para layout numero (ex. 'R$ 79 bi'); vazio nos outros"),
   destaque: z.string().describe("Frase de impacto curta (até 14 palavras) mostrada em bloco com barra de cor; vazio se não houver"),

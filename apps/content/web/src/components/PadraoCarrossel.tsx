@@ -3,13 +3,13 @@ import { api } from '../api'
 import type { Empresa } from '../pages/Clientes'
 import { Slide, type DadosSlide, type ModeloCarrossel } from './Slide'
 
-type Cfg = { modelo: ModeloCarrossel; nome: string; arroba: string; verificado: boolean; fotoPerfil: string }
+type Cfg = { modelo: ModeloCarrossel | 'automatico'; nome: string; arroba: string; verificado: boolean; fotoPerfil: string }
 type Foto = { id: string; papel: string; nome: string; arquivo: string | null }
 
-const MODELOS: { id: ModeloCarrossel; nome: string; dica: string }[] = [
-  { id: 'tweet', nome: 'Estilo tweet', dica: 'Capa com o rosto do dono. Miolo quase todo branco, com alguns slides escuros de virada, cabeçalho do perfil, destaque em vermelho e prova.' },
-  { id: 'escuro', nome: 'Escuro com foto', dica: 'Capa com pessoa e título em caixa alta. Miolo quase todo branco, com alguns escuros, item numerado, prova e foto emoldurada.' },
-  { id: 'editorial', nome: 'Editorial Viti', dica: 'O padrão anterior: fundo escuro, linhas finas e mais texto por slide.' },
+export const FORMATOS: { id: ModeloCarrossel; nome: string; dica: string }[] = [
+  { id: 'tweet', nome: 'Estilo tweet', dica: 'Capa com o rosto do dono. Miolo com cabeçalho do perfil, título com destaque, prova e cartão de imagem.' },
+  { id: 'escuro', nome: 'Escuro com foto', dica: 'Capa com pessoa e título em caixa alta. Miolo com item numerado, prova e foto emoldurada.' },
+  { id: 'editorial', nome: 'Editorial', dica: 'Linhas finas, blocos de destaque e números grandes, com as cores da sua marca.' },
 ]
 const EXEMPLO: DadosSlide[] = [
   { layout: 'capa', eyebrow: 'Agora', titulo: 'O tráfego pago sozinho não se sustenta', realce: 'não se sustenta', texto: 'o que fazer antes do leilão encarecer', itens: [], numero: '', foto: 'nenhuma', prova: '' },
@@ -19,8 +19,11 @@ const EXEMPLO: DadosSlide[] = [
 
 // Passo 4: o padrão de carrossel aprovado do cliente. Vale para toda nova produção.
 export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar: (linha: Record<string, unknown>) => Promise<void> }) {
+  // Prévia com as cores da identidade do cliente.
+  const [marca, setMarca] = useState<{ cor: string | null; logo: string | null; claro?: string | null; escuro?: string | null }>({ cor: null, logo: null })
+  useEffect(() => { api(`/api/marca/${e.id}/visual`).then(setMarca).catch(() => {}) }, [e.id])
   const inicial = (e.linhaEditorial as any)?.carrossel as Partial<Cfg> | undefined
-  const [c, setC] = useState<Cfg>({ modelo: inicial?.modelo ?? 'tweet', nome: inicial?.nome ?? e.nome, arroba: inicial?.arroba ?? '', verificado: inicial?.verificado ?? false, fotoPerfil: inicial?.fotoPerfil ?? '' })
+  const [c, setC] = useState<Cfg>({ modelo: inicial?.modelo ?? 'automatico', nome: inicial?.nome ?? e.nome, arroba: inicial?.arroba ?? '', verificado: inicial?.verificado ?? false, fotoPerfil: inicial?.fotoPerfil ?? '' })
   const [fotos, setFotos] = useState<Foto[]>([])
   const [msg, setMsg] = useState('')
   const [salvo, setSalvo] = useState(true)
@@ -28,7 +31,7 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
   const mudar = (x: Partial<Cfg>) => { setC((v) => ({ ...v, ...x })); setSalvo(false) }
   const salvar = async () => {
     setMsg('')
-    try { await aoSalvar({ ...(e.linhaEditorial ?? {}), carrossel: { ...c, arroba: c.arroba.replace(/^@/, '') } }); setSalvo(true); setMsg('Padrão salvo. Vale para as próximas produções.') }
+    try { await aoSalvar({ ...(e.linhaEditorial ?? {}), carrossel: { ...c, arroba: c.arroba.replace(/^@/, '') } }); setSalvo(true); setMsg('Salvo. Vale para as próximas produções.') }
     catch (x: any) { setMsg(x.message) }
   }
   const fotoPerfil = fotos.find((f) => f.id === c.fotoPerfil)?.arquivo ?? null
@@ -36,19 +39,22 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
 
   return (
     <div className="cartao peca identidade">
-      <div className="peca-topo"><div className="titulo"><h2>Padrão de carrossel</h2></div></div>
-      <p className="sub" style={{ fontSize: 14, margin: 0 }}>Todo carrossel conta uma história, com pouco texto por slide e uma pessoa na capa. A chamada final leva ao artigo, a não ser que a produção peça outra.</p>
+      <div className="peca-topo"><div className="titulo"><h2>Formato do carrossel</h2></div></div>
+      <p className="sub" style={{ fontSize: 14, margin: 0 }}>O formato é como o carrossel é montado: a ordem da história, onde fica a foto e a chamada final. As cores, a fonte e os elementos vêm da identidade da marca, logo abaixo. No automático, a plataforma alterna os formatos a cada produção. Dá para fixar um aqui ou escolher outro em cada nova produção.</p>
+      <button type="button" className={`modelo-op auto${c.modelo === 'automatico' ? ' on' : ''}`} onClick={() => mudar({ modelo: 'automatico' })}>
+        <strong>Automático (recomendado)</strong><span>Alterna estilo tweet, escuro com foto e editorial, um a cada carrossel, sempre com a identidade do cliente.</span>
+      </button>
       <div className="modelos-carrossel">
-        {MODELOS.map((m) => (
+        {FORMATOS.map((m) => (
           <button type="button" key={m.id} className={`modelo-op${c.modelo === m.id ? ' on' : ''}`} onClick={() => mudar({ modelo: m.id })}>
             <div className="modelo-prev">
-              {EXEMPLO.map((s, i) => <Slide key={i} s={s} i={i} total={8} largura={76} modelo={m.id} marca={{ cor: null, logo: null, perfil: { nome: c.nome || e.nome, arroba: c.arroba.replace(/^@/, ''), verificado: c.verificado, foto: fotoPerfil } }} />)}
+              {EXEMPLO.map((s, i) => <Slide key={i} s={s} i={i} total={8} largura={76} modelo={m.id} marca={{ ...marca, perfil: { nome: c.nome || e.nome, arroba: c.arroba.replace(/^@/, ''), verificado: c.verificado, foto: fotoPerfil } }} />)}
             </div>
             <strong>{m.nome}</strong><span>{m.dica}</span>
           </button>
         ))}
       </div>
-      {c.modelo === 'tweet' && (
+      {(c.modelo === 'tweet' || c.modelo === 'automatico') && (
         <div className="grade-2">
           <label className="campo">Nome no cabeçalho<input type="text" value={c.nome} onChange={(x) => mudar({ nome: x.target.value })} /></label>
           <label className="campo">@ do perfil<input type="text" value={c.arroba} onChange={(x) => mudar({ arroba: x.target.value })} placeholder="vitimarketing" /></label>
@@ -61,8 +67,8 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
           <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={c.verificado} onChange={(x) => mudar({ verificado: x.target.checked })} /> Mostrar selo de verificado</label>
         </div>
       )}
-      {c.modelo !== 'editorial' && !temFotoPessoa && <div className="erro-msg" style={{ fontSize: 13 }}>A capa precisa de uma pessoa. Envie fotos do dono em "Fotos para os slides", logo abaixo, para a IA usar na capa.</div>}
-      <div className="acoes"><button type="button" className="btn primario" disabled={salvo} onClick={salvar}>{salvo ? 'Padrão salvo' : 'Salvar padrão'}</button>{msg && <span className="rotulo">{msg}</span>}</div>
+      {!temFotoPessoa && <div className="erro-msg" style={{ fontSize: 13 }}>A capa precisa de uma pessoa. Envie fotos do dono em "Fotos para os slides", logo abaixo, para a IA usar na capa.</div>}
+      <div className="acoes"><button type="button" className="btn primario" disabled={salvo} onClick={salvar}>{salvo ? 'Formato salvo' : 'Salvar formato'}</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </div>
   )
 }
