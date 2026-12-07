@@ -59,6 +59,8 @@ export function urlAutorizacao(p: Provedor, state: string) {
     [c.chaveId]: c.id()!, redirect_uri: urlRetorno(p), response_type: "code", state,
     scope: c.escopos.join(c.separador), ...("extras" in c ? c.extras : {}),
   });
+  // LinkedIn: escopos ajustáveis pelo .env (LINKEDIN_ESCOPOS, separados por espaço) conforme o que o app tem liberado.
+  if (p === "linkedin" && process.env.LINKEDIN_ESCOPOS) q.set("scope", process.env.LINKEDIN_ESCOPOS.trim().split(/[\s,]+/).join(" "));
   // Login do Facebook para Empresas pode usar uma configuração (config_id) no lugar dos escopos.
   if (p === "meta" && process.env.META_CONFIG_ID) { q.delete("scope"); q.set("config_id", process.env.META_CONFIG_ID); }
   return `${c.autorizar()}?${q}`;
