@@ -10,7 +10,8 @@
     "db:migrate": "prisma migrate deploy",
     "seed": "tsx src/seed.ts",
     "db:generate": "prisma generate",
-    "render": "tsx src/render.ts"
+    "render": "tsx src/render.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "keywords": [],
   "author": "",

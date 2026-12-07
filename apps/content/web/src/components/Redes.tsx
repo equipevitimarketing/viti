@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { Avatar, IconeRede } from './IconeRede'
+import SiteCpanel from './SiteCpanel'
 
 export type RedeCfg = {
   id: string; nome: string; campo: string; conexao: string | null; nomeConexao: string | null; conexaoDisponivel: boolean
@@ -90,7 +91,8 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
             {r.conexao && <span className={`chip ${r.status === 'conectada' ? 'aprovada' : r.status === 'expirada' ? 'erro' : ''}`}>
               {r.status === 'conectada' ? 'Conectada' : r.status === 'expirada' ? 'Conexão expirada' : 'Não conectada'}</span>}
           </div>
-          {!(r.status === 'conectada' && r.dados?.paginas) && <label className="campo">{r.campo}
+          {r.id === 'site' && <SiteCpanel empresaId={empresaId} />}
+          {r.id !== 'site' && !(r.status === 'conectada' && r.dados?.paginas) && <label className="campo">{r.campo}
             <input type="text" value={r.perfil} disabled={!d.podeEditar} onChange={(e) => mudar(r.id, 'perfil', e.target.value)} />
           </label>}
           {r.conexao && (

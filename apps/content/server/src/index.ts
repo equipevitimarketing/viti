@@ -28,6 +28,7 @@ import { filaGeracao, filaVideo } from "./lib/fila.js";
 import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { modoDemo } from "./gerar/claude.js";
+import { registrarSite } from "./rotasSite.js";
 
 // O retorno do login das redes traz code e state na URL: o log guarda só o caminho.
 const semSegredo = (url: string) => (url.startsWith("/api/redes/") ? url.split("?")[0] : url);
@@ -472,10 +473,12 @@ app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req
   if (!p || !podeAcessarEmpresa(req.user, p.empresaId)) return rep.code(404).send({ erro: "Produção não encontrada" });
   const [publicacoes, contas] = await Promise.all([
     db.publicacao.findMany({ where: { producaoId: p.id }, orderBy: { criadoEm: "desc" } }),
-    db.redeConta.findMany({ where: { empresaId: p.empresaId, rede: { in: ["instagram", "facebook", "linkedin"] } } }),
+    db.redeConta.findMany({ where: { empresaId: p.empresaId, rede: { in: ["instagram", "facebook", "linkedin", "site"] } } }),
   ]);
+  const site = contas.find((x) => x.rede === "site");
   return {
     podePublicar: podeAprovar(req.user, p.empresaId),
+    site: { configurado: site?.status === "conectada" && !!site.tokenCifrado && !!(site.dados as { cpanel?: unknown } | null)?.cpanel, dominio: site?.perfil ?? null },
     redes: ["instagram", "facebook", "linkedin"].map((rede) => {
       const c = contas.find((x) => x.rede === rede);
       const d = c?.dados as { paginaId?: string; paginas?: { id: string; nome: string; igUser?: string | null; instagram?: string | null; foto?: string | null; igFoto?: string | null }[] } | null;
@@ -958,6 +961,8 @@ app.post("/api/marca/:empresaId/aprender", { preHandler: exigeLogin }, async (re
   await filaGeracao.add("marca", { etapa: "marca", empresaId });
   return guia;
 });
+
+registrarSite(app, { pecaDoPedido, podeEditarMarca, marcaVisual });
 
 // --- Painel (build do React) ---
 const aqui = path.dirname(fileURLToPath(import.meta.url));
