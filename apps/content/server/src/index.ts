@@ -72,7 +72,8 @@ const NovaProducao = z.object({
   // true = o painel ainda vai enviar anexos; a geração começa em /iniciar.
   aguardarAnexos: z.boolean().default(false),
   // Vídeo: clone (opinião com o clone HeyGen), narrado (voz + motion + print fixado) ou vazio (bruto enviado pelo cliente)
-  videoModo: z.enum(["clone", "narrado"]).optional(),
+  // automatico = segue o padrão do cliente (Configurações, passo 4), que por padrão reveza clone e narrado
+  videoModo: z.enum(["automatico", "clone", "narrado", "gravado"]).optional(),
   // Formato do carrossel só desta produção; ausente ou "automatico" = segue o cliente (ou alterna).
   formatoCarrossel: z.enum(["automatico", "tweet", "escuro", "editorial"]).optional(),
   // Fato comentado no vídeo/artigo de opinião
@@ -107,22 +108,39 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
   const atraso = quando ? Math.max(0, quando.getTime() - Date.now()) : 0;
   const { empresaId: _, agendadaPara: __, aguardarAnexos, fonte, videoModo, formatoCarrossel, ...respostas } = dados;
   const temVideo = pecas.some((p) => p.tipo === "video");
+  const modoVideo = temVideo ? await decidirVideoModo(empresaId, empresa.linhaEditorial, videoModo, fonte) : null;
   const producao = await db.producao.create({
     data: {
       ...respostas,
-      videoModo: temVideo ? videoModo ?? null : null,
+      videoModo: modoVideo,
       formatoCarrossel: formatoCarrossel && formatoCarrossel !== "automatico" ? formatoCarrossel : null,
       fonte: fonte && Object.values(fonte).some(Boolean) ? fonte : undefined,
       empresaId,
       criadoPorId: req.user.id,
       agendadaPara: quando,
       status: atraso > 0 ? "agendada" : "gerando",
-      pecas: { create: pecas.map((p) => ({ ...p, status: p.tipo === "video" && !videoModo ? "aguardando_video" : "na_fila" })) },
+      pecas: { create: pecas.map((p) => ({ ...p, status: p.tipo === "video" && !modoVideo ? "aguardando_video" : "na_fila" })) },
     },
   });
   if (!aguardarAnexos) await iniciarProducao(producao.id, atraso);
   return { id: producao.id };
 });
+
+// Formato do Reels: escolha da produção > padrão do cliente > automático.
+// Automático: opinião sobre um fato (link ou manchete) usa o clone; nos outros, reveza clone e narrado.
+// Sem clone configurado vai narrado; sem voz do HeyGen, fica para o cliente gravar e enviar.
+async function decidirVideoModo(empresaId: string, linha: unknown, escolha: string | undefined, fonte: { url?: string; titulo?: string } | undefined): Promise<"clone" | "narrado" | null> {
+  const padrao = (linha as { reels?: { modo?: string } } | null)?.reels?.modo;
+  const modo = escolha && escolha !== "automatico" ? escolha : padrao && padrao !== "automatico" ? padrao : "automatico";
+  if (modo === "gravado") return null;
+  if (modo === "clone" || modo === "narrado") return modo;
+  const cfg = await db.configIA.findUnique({ where: { empresaId } });
+  if (!cfg?.heygenVozId) return null;
+  if (!cfg.heygenAvatarId) return "narrado";
+  if (fonte?.url || fonte?.titulo) return "clone";
+  const ultimo = await db.producao.findFirst({ where: { empresaId, videoModo: { not: null } }, orderBy: { criadoEm: "desc" }, select: { videoModo: true } });
+  return ultimo?.videoModo === "clone" ? "narrado" : "clone";
+}
 
 async function iniciarProducao(producaoId: string, atraso: number) {
   await filaGeracao.add("estrategia", { etapa: "estrategia", producaoId }, { delay: atraso, jobId: `estrategia-${producaoId}` });

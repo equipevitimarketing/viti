@@ -25,7 +25,7 @@ export type Plano = {
   print: { src: string; w: number; h: number; foco: [number, number, number, number] | null } | null;
   imagens: { src: string }[];
   cenas: unknown[];
-  marca: { nome: string; handle: string; logo: string | null; viti: boolean; fraseFinal: string; destaqueFinal: string };
+  marca: { nome: string; handle: string; logo: string | null; viti: boolean; fraseFinal: string; destaqueFinal: string; cores?: { destaque: string | null; escuro: string | null; claro: string | null } };
 };
 
 export function rodar(cmd: string, args: string[], entrada?: NodeJS.ReadableStream | null) {

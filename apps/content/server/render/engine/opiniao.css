@@ -15,14 +15,14 @@ html, body { background: var(--dark); }
 
 /* clone: o fato ocupa a tela inteira, levemente escurecido para a legenda ler */
 .modo-clone .janela.cheia { left: 0; top: 0; width: var(--W); height: var(--H); background: var(--dark); }
-.modo-clone .escurecer { position: absolute; inset: 0; background: rgb(20, 24, 36); opacity: .42; }
+.modo-clone .escurecer { position: absolute; inset: 0; background: var(--dark); opacity: .42; }
 
 /* narrado: o print fica fixado no topo, como um cartão */
 .modo-narrado .janela.cartao { left: 80px; top: 356px; width: 920px; height: 600px; border-radius: 18px; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08); }
 .credito { position: absolute; font-weight: 700; font-size: 30px; letter-spacing: .04em; color: rgba(245, 243, 239, .86); text-transform: uppercase; white-space: nowrap; }
 .credito b { color: var(--red); font-weight: 900; margin-right: 10px; }
 .modo-narrado .credito { left: 84px; top: 972px; }
-.modo-clone .credito { left: var(--safe-left); top: 1390px; background: rgba(20, 24, 36, .8); padding: 8px 16px; font-size: 26px; }
+.modo-clone .credito { left: var(--safe-left); top: 1390px; background: color-mix(in srgb, var(--dark) 80%, transparent); padding: 8px 16px; font-size: 26px; }
 
 /* cartão da manchete: usado quando não há print da matéria */
 .manchete-card { position: absolute; inset: 0; background: var(--light); color: var(--ink); display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 56px 60px; }
@@ -34,10 +34,10 @@ html, body { background: var(--dark); }
 .modo-clone .janela.cheia .manchete-card .mc-tit { font-size: 84px; }
 
 /* no modo clone, o fundo é o fato (claro e cheio de detalhe): legenda e peças ganham placa escura */
-.modo-clone .cap { background: rgba(20, 24, 36, .78); padding: 6px 12px; gap: 8px; }
-.modo-clone .lower .hl .mk-in, .modo-clone .cta .hl .mk-in { background: rgba(20, 24, 36, .84); padding: 4px 22px 10px; }
-.modo-clone .list .li { background: rgba(20, 24, 36, .84); padding: 8px 20px; align-self: flex-start; }
-.modo-clone .bars { background: rgba(20, 24, 36, .84); padding: 26px 30px; }
+.modo-clone .cap { background: color-mix(in srgb, var(--dark) 78%, transparent); padding: 6px 12px; gap: 8px; }
+.modo-clone .lower .hl .mk-in, .modo-clone .cta .hl .mk-in { background: color-mix(in srgb, var(--dark) 84%, transparent); padding: 4px 22px 10px; }
+.modo-clone .list .li { background: color-mix(in srgb, var(--dark) 84%, transparent); padding: 8px 20px; align-self: flex-start; }
+.modo-clone .bars { background: color-mix(in srgb, var(--dark) 84%, transparent); padding: 26px 30px; }
 
 /* número grande com contador */
 .hl .cnt { font-variant-numeric: tabular-nums; }
@@ -45,3 +45,9 @@ html, body { background: var(--dark); }
 /* tela final */
 .fim-nome { font-weight: 900; font-size: 92px; text-transform: uppercase; line-height: .95; opacity: 0; }
 .fim-logo { max-width: 760px; max-height: 220px; width: auto; height: auto; display: block; }
+
+/* cor de destaque clara (amarelo, dourado...): texto escuro sobre os blocos de destaque */
+.acento-claro .lower .hl .red, .acento-claro .cta .hl .red, .acento-claro .li .txt .red, .acento-claro .li .num, .acento-claro .kicker { color: var(--dark); }
+.acento-claro .cw .hi { opacity: .9; }
+.acento-claro .full.red { color: var(--dark); }
+.acento-claro .cw.key .hi { background: var(--dark); opacity: 1; }
