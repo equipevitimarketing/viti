@@ -126,7 +126,7 @@ function EscolhaPagina({ r, empresaId, podeEditar, aoMudar }: { r: RedeCfg; empr
   const [erro, setErro] = useState('')
   if (!paginas.length) return <div className="erro-msg">{ig
     ? 'Nenhuma Página autorizada tem Instagram profissional ligado. No Instagram, mude para conta profissional e ligue à Página do Facebook; depois clique em Reconectar.'
-    : 'Nenhuma Página foi autorizada. Clique em Reconectar e marque a Página da empresa.'}</div>
+    : r.id === 'linkedin' ? 'Sua conta não administra nenhuma Página de empresa no LinkedIn.' : 'Nenhuma Página foi autorizada. Clique em Reconectar e marque a Página da empresa.'}</div>
   const usuario = (p: PaginaCfg) => p.igUser ?? p.instagram ?? ''
   const atual = paginas.find((p) => p.id === r.dados.paginaId) ?? paginas[0]
   const escolher = async (paginaId: string) => {
@@ -139,7 +139,7 @@ function EscolhaPagina({ r, empresaId, podeEditar, aoMudar }: { r: RedeCfg; empr
         <Avatar foto={ig ? atual.igFoto : atual.foto} nome={ig ? usuario(atual) : atual.nome} tamanho={44} />
         <div className="conta-ligada-txt">
           <strong>{ig ? `@${usuario(atual)}` : atual.nome}</strong>
-          <span><IconeRede rede={r.id} tamanho={13} /> {ig ? `Instagram ligado à Página ${atual.nome}` : 'Página do Facebook'}</span>
+          <span><IconeRede rede={r.id} tamanho={13} /> {ig ? `Instagram ligado à Página ${atual.nome}` : r.id === 'linkedin' ? 'Página da empresa no LinkedIn' : 'Página do Facebook'}</span>
         </div>
         <span className="conta-ok">Publicando por aqui</span>
       </div>

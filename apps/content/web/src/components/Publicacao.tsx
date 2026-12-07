@@ -5,14 +5,14 @@ import { Avatar, IconeRede } from './IconeRede'
 
 type Dados = {
   podePublicar: boolean
-  redes: { rede: 'instagram' | 'facebook'; ativa: boolean; conectada: boolean; conta: string | null; foto: string | null }[]
+  redes: { rede: 'instagram' | 'facebook' | 'linkedin'; ativa: boolean; conectada: boolean; conta: string | null; foto: string | null }[]
   publicacoes: { id: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string }[]
 }
 const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook' }
 
 // Publica o carrossel aprovado no Instagram e na Página do Facebook do cliente, sempre com confirmação.
-export default function Publicacao({ producao, carrossel, legenda, aprovadas, total, aoMudar }: {
-  producao: Producao; carrossel?: Peca; legenda?: Peca; aprovadas: number; total: number; aoMudar: () => void
+export default function Publicacao({ producao, carrossel, legenda, legendaLinkedin, aprovadas, total, aoMudar }: {
+  producao: Producao; carrossel?: Peca; legenda?: Peca; legendaLinkedin?: Peca; aprovadas: number; total: number; aoMudar: () => void
 }) {
   const [d, setD] = useState<Dados | null>(null)
   const [ocupado, setOcupado] = useState('')
@@ -21,13 +21,16 @@ export default function Publicacao({ producao, carrossel, legenda, aprovadas, to
   useEffect(() => { carregar() }, [carregar])
 
   const okPeca = (x?: Peca) => !!x && ['aprovada', 'publicada'].includes(x.status)
-  const prontoParaPublicar = okPeca(carrossel) && (!legenda || okPeca(legenda))
-  const textoLegenda = legenda?.conteudo ? [legenda.conteudo.texto, (legenda.conteudo.hashtags ?? []).map((h: string) => `#${h}`).join(' ')].filter(Boolean).join('\n\n') : ''
+  const legendaDe = (rede: string) => (rede === 'linkedin' && legendaLinkedin ? legendaLinkedin : legenda)
+  const pronto = (rede: string) => { const l = legendaDe(rede); return okPeca(carrossel) && (!l || okPeca(l)) }
+  const prontoParaPublicar = pronto('instagram')
+  const textoDe = (rede: string) => { const l = legendaDe(rede); return l?.conteudo ? [l.conteudo.texto, (l.conteudo.hashtags ?? []).map((h: string) => `#${h}`).join(' ')].filter(Boolean).join('\n\n') : '' }
 
   const publicar = async (r: Dados['redes'][number]) => {
     if (!carrossel?.conteudo) return
-    const resumo = textoLegenda ? `\n\nLegenda:\n${textoLegenda.slice(0, 300)}${textoLegenda.length > 300 ? '…' : ''}` : '\n\n(sem legenda)'
-    if (!confirm(`Publicar agora o carrossel de ${carrossel.conteudo.slides.length} slides no ${NOME[r.rede]} (${r.conta})? O post fica público na hora.${resumo}`)) return
+    const t = textoDe(r.rede)
+    const resumo = t ? `\n\nLegenda:\n${t.slice(0, 300)}${t.length > 300 ? '…' : ''}` : '\n\n(sem legenda)'
+    if (!confirm(`Publicar agora o carrossel de ${carrossel.conteudo.slides.length} slides no ${NOME[r.rede]} (${r.conta})${r.rede === 'linkedin' ? ', como documento deslizável' : ''}? O post fica público na hora.${resumo}`)) return
     setMsg('')
     try {
       setOcupado(`${r.rede}:Preparando as imagens…`)
@@ -55,14 +58,14 @@ export default function Publicacao({ producao, carrossel, legenda, aprovadas, to
         {d && visiveis.map((r) => {
           const ja = feita(r.rede)
           const esta = ocupado.startsWith(`${r.rede}:`)
-          const motivo = !r.conectada ? 'Conecte em Configurações, passo 2' : !prontoParaPublicar ? 'Aprove o carrossel e a legenda' : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
+          const motivo = !r.conectada ? 'Conecte em Configurações, passo 2' : !pronto(r.rede) ? 'Aprove o carrossel e a legenda' : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
           return (
             <div key={r.rede} className={`pub-rede${ja ? ' feita' : ''}${esta ? ' ocupada' : ''}`}>
               <div className="pub-cab"><IconeRede rede={r.rede} /><span>{NOME[r.rede]}</span>
                 <em className={ja ? 'ok' : motivo ? '' : 'pronta'}>{ja ? 'Publicado' : esta ? 'Publicando' : motivo ? 'Aguardando' : 'Pronto'}</em></div>
               <div className="pub-conta">
                 <Avatar foto={r.foto} nome={r.conta ?? NOME[r.rede]} tamanho={36} />
-                <div><strong>{r.conta ?? 'Não conectado'}</strong><small>{ja ? `em ${new Date(ja.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Carrossel + legenda do Instagram'}</small></div>
+                <div><strong>{r.conta ?? 'Não conectado'}</strong><small>{ja ? `em ${new Date(ja.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : r.rede === 'linkedin' ? `Documento deslizável + legenda do ${legendaLinkedin ? 'LinkedIn' : 'Instagram'}` : 'Carrossel + legenda do Instagram'}</small></div>
               </div>
               {ja
                 ? <a className="btn-pub ver" href={ja.link ?? '#'} target="_blank" rel="noreferrer"><span>Ver post publicado</span><i aria-hidden>↗</i></a>

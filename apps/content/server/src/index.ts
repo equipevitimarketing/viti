@@ -4,7 +4,7 @@ import helmet from "@fastify/helmet";
 import fstatic from "@fastify/static";
 import multipart from "@fastify/multipart";
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import mammoth from "mammoth";
 import { z } from "zod/v4";
@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
 import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
+import { paginasLinkedin, pdfDosSlides, publicarLinkedin, textoLinkedin } from "./lib/linkedin.js";
 import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook } from "./lib/meta.js";
 import { heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
@@ -358,6 +359,20 @@ app.get("/api/redes/retorno/:provedor", async (req, rep) => {
       await salvarMeta(empresaId, m);
       return rep.send(paginaRetorno(true, "Facebook e Instagram conectados."));
     }
+    if (provedor === "linkedin") {
+      const paginas = await paginasLinkedin(t.token);
+      if (!paginas.length) return rep.send(paginaRetorno(false, "Sua conta não administra nenhuma Página de empresa no LinkedIn."));
+      const atual = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede: "linkedin" } } });
+      const anterior = (atual?.dados as { paginaId?: string } | null)?.paginaId;
+      const dados = { paginas, paginaId: paginas.find((x) => x.id === anterior)?.id ?? paginas[0].id };
+      const tokenCifrado = cifrar(JSON.stringify({ token: t.token, renovar: t.renovar }));
+      await db.redeConta.upsert({
+        where: { empresaId_rede: { empresaId, rede: "linkedin" } },
+        create: { empresaId, rede: "linkedin", ativa: true, status: "conectada", dados, tokenCifrado, expiraEm: t.expiraEm, conectadoEm: new Date() },
+        update: { status: "conectada", dados, tokenCifrado, expiraEm: t.expiraEm, conectadoEm: new Date() },
+      });
+      return rep.send(paginaRetorno(true, "LinkedIn conectado."));
+    }
     const dados = await dadosDaConta(provedor, t.token);
     const tokenCifrado = cifrar(JSON.stringify({ token: t.token, renovar: t.renovar }));
     for (const rede of IDS_REDES.filter((r) => REDES[r].conexao === provedor)) {
@@ -389,7 +404,7 @@ app.delete("/api/redes/:empresaId/conexao/:provedor", { preHandler: exigeLogin }
 app.put("/api/redes/:empresaId/pagina", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };
   if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
-  const { rede, paginaId } = z.object({ rede: z.enum(["instagram", "facebook"]), paginaId: z.string().min(1) }).parse(req.body);
+  const { rede, paginaId } = z.object({ rede: z.enum(["instagram", "facebook", "linkedin"]), paginaId: z.string().min(1) }).parse(req.body);
   const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
   const dados = conta?.dados as { paginas?: { id: string; igId: string | null }[] } | null;
   const pagina = dados?.paginas?.find((x) => x.id === paginaId);
@@ -411,6 +426,15 @@ app.get("/publico/:pasta/:arquivo", async (req, rep) => {
   return rep.type("image/jpeg").send(createReadStream(caminho));
 });
 
+async function credencialLinkedin(empresaId: string) {
+  const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede: "linkedin" } } });
+  if (!conta || conta.status !== "conectada" || !conta.tokenCifrado) throw new Error("Conecte o LinkedIn em Configurações, passo 2.");
+  if (conta.expiraEm && conta.expiraEm < new Date()) throw new Error("A conexão com o LinkedIn venceu (dura 60 dias). Clique em Reconectar em Configurações, passo 2.");
+  const paginaId = (conta.dados as { paginaId?: string } | null)?.paginaId;
+  if (!paginaId) throw new Error("Escolha a Página do LinkedIn em Configurações, passo 2.");
+  return { paginaId, token: (JSON.parse(decifrar(conta.tokenCifrado)) as { token: string }).token };
+}
+
 async function credencialMeta(empresaId: string, rede: "instagram" | "facebook") {
   const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
   if (!conta || conta.status !== "conectada" || !conta.tokenCifrado) throw new Error(`Conecte o ${rede === "instagram" ? "Instagram" : "Facebook"} em Configurações, passo 2.`);
@@ -427,11 +451,11 @@ app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req
   if (!p || !podeAcessarEmpresa(req.user, p.empresaId)) return rep.code(404).send({ erro: "Produção não encontrada" });
   const [publicacoes, contas] = await Promise.all([
     db.publicacao.findMany({ where: { producaoId: p.id }, orderBy: { criadoEm: "desc" } }),
-    db.redeConta.findMany({ where: { empresaId: p.empresaId, rede: { in: ["instagram", "facebook"] } } }),
+    db.redeConta.findMany({ where: { empresaId: p.empresaId, rede: { in: ["instagram", "facebook", "linkedin"] } } }),
   ]);
   return {
     podePublicar: podeAprovar(req.user, p.empresaId),
-    redes: ["instagram", "facebook"].map((rede) => {
+    redes: ["instagram", "facebook", "linkedin"].map((rede) => {
       const c = contas.find((x) => x.rede === rede);
       const d = c?.dados as { paginaId?: string; paginas?: { id: string; nome: string; igUser?: string | null; instagram?: string | null; foto?: string | null; igFoto?: string | null }[] } | null;
       const pg = d?.paginas?.find((x) => x.id === d.paginaId);
@@ -445,6 +469,8 @@ app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req
     publicacoes: publicacoes.map(({ imagens, ...x }) => x),
   };
 });
+
+const NOME_REDE_PUB: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn" };
 
 // Publica o carrossel aprovado. O navegador manda os slides já em JPEG 1080x1350; a legenda é a do Instagram aprovada.
 app.post("/api/pecas/:id/publicar", { preHandler: exigeLogin }, async (req, rep) => {
@@ -470,20 +496,32 @@ app.post("/api/pecas/:id/publicar", { preHandler: exigeLogin }, async (req, rep)
     await writeFile(path.join(dir, nome), dados);
     imagens.push(`${(process.env.URL_PUBLICA ?? "https://content.vitimarketing.com.br").replace(/\/$/, "")}/publico/${pasta}/${nome}`);
   }
-  if (rede !== "instagram" && rede !== "facebook") return rep.code(400).send({ erro: "Rede inválida" });
+  if (rede !== "instagram" && rede !== "facebook" && rede !== "linkedin") return rep.code(400).send({ erro: "Rede inválida" });
   // "publicando" há mais de 10 min = travou (servidor reiniciou no meio); libera nova tentativa.
   if (await db.publicacao.findFirst({ where: { pecaId: peca.id, rede, OR: [{ status: "publicada" }, { status: "publicando", criadoEm: { gt: new Date(Date.now() - 10 * 60_000) } }] } }))
-    return rep.code(409).send({ erro: `Este carrossel já foi publicado (ou está sendo publicado) no ${rede === "instagram" ? "Instagram" : "Facebook"}` });
+    return rep.code(409).send({ erro: `Este carrossel já foi publicado (ou está sendo publicado) no ${NOME_REDE_PUB[rede]}` });
 
-  const legenda = await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "legenda", rede: "instagram" } });
-  if (legenda && !["aprovada", "publicada"].includes(legenda.status)) return rep.code(409).send({ erro: "Aprove a legenda do Instagram antes de publicar" });
+  // LinkedIn usa a legenda do LinkedIn quando existe; as outras redes, a do Instagram.
+  const legendaLi = rede === "linkedin" ? await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "legenda", rede: "linkedin" } }) : null;
+  const legenda = legendaLi ?? await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "legenda", rede: "instagram" } });
+  if (legenda && !["aprovada", "publicada"].includes(legenda.status)) return rep.code(409).send({ erro: `Aprove a legenda do ${legenda.rede === "linkedin" ? "LinkedIn" : "Instagram"} antes de publicar` });
   const c = legenda?.conteudo as { texto?: string; hashtags?: string[] } | null;
-  const texto = [c?.texto ?? "", (c?.hashtags ?? []).map((h) => `#${h}`).join(" ")].filter(Boolean).join("\n\n");
+  const texto = rede === "linkedin"
+    ? textoLinkedin(c?.texto ?? "", c?.hashtags ?? [])
+    : [c?.texto ?? "", (c?.hashtags ?? []).map((h) => `#${h}`).join(" ")].filter(Boolean).join("\n\n");
 
   const pub = await db.publicacao.create({ data: { producaoId: peca.producaoId, pecaId: peca.id, rede, status: "publicando", imagens, usuarioId: req.user.id } });
   try {
-    const pg = await credencialMeta(peca.producao.empresaId, rede);
-    const r = rede === "instagram" ? await publicarInstagram(pg.igId!, pg.token, imagens, texto) : await publicarFacebook(pg.id, pg.token, imagens, texto);
+    let r: { id: string; link: string | null };
+    if (rede === "linkedin") {
+      const li = await credencialLinkedin(peca.producao.empresaId);
+      const jpegs = await Promise.all(imagens.map((_, i) => readFile(path.join(dir, `${i + 1}.jpg`))));
+      const titulo = (await db.producao.findUnique({ where: { id: peca.producaoId } }))?.titulo || "Carrossel";
+      r = await publicarLinkedin(li.paginaId, li.token, await pdfDosSlides(jpegs), titulo, texto);
+    } else {
+      const pg = await credencialMeta(peca.producao.empresaId, rede);
+      r = rede === "instagram" ? await publicarInstagram(pg.igId!, pg.token, imagens, texto) : await publicarFacebook(pg.id, pg.token, imagens, texto);
+    }
     await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link } });
     await db.peca.updateMany({ where: { id: { in: [peca.id, ...(legenda ? [legenda.id] : [])] } }, data: { status: "publicada" } });
     await atualizarStatusProducao(peca.producaoId);
