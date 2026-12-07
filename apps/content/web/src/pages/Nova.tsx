@@ -40,7 +40,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   const [pendentes, setPendentes] = useState<{ papel: string; arquivo: File }[]>([])
   const [instrucoes, setInstrucoes] = useState('')
   // Vídeo: com o clone (opinião), narrado (voz + motion + print fixado) ou gravado pelo cliente
-  const [videoModo, setVideoModo] = useState<'clone' | 'narrado' | 'gravado'>('clone')
+  const [videoModo, setVideoModo] = useState<'automatico' | 'clone' | 'narrado' | 'gravado'>('automatico')
   const [formatoCarrossel, setFormatoCarrossel] = useState('automatico')
   const [fonte, setFonte] = useState({ url: '', veiculo: '', titulo: '', data: '' })
   const ir = useNavigate()
@@ -62,7 +62,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
     }
     try {
       const aguardarAnexos = pendentes.length > 0
-      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, videoModo: temVideo && videoModo !== 'gravado' ? videoModo : undefined, formatoCarrossel: formatoCarrossel !== 'automatico' ? formatoCarrossel : undefined, fonte: Object.values(fonte).some(Boolean) ? fonte : undefined, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
+      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, videoModo: temVideo ? videoModo : undefined, formatoCarrossel: formatoCarrossel !== 'automatico' ? formatoCarrossel : undefined, fonte: Object.values(fonte).some(Boolean) ? fonte : undefined, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
       if (aguardarAnexos) {
         try {
           for (const { id: papel } of PAPEIS_ANEXO) {
@@ -171,6 +171,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
             <p className="sub" style={{ fontSize: 14 }}>O Claude escreve o roteiro, o HeyGen gera a voz (e o clone), e o painel monta o vídeo 9:16 com legenda palavra por palavra, motion e o print do fato com crédito.</p></div>
           <div className="modos-video">
             {([
+              ['automatico', 'Automático', 'Segue o padrão das Configurações: opinião sobre um fato sai com o clone; nos outros, reveza clone e narrado.'],
               ['clone', 'Opinião com o meu clone', 'O fato ocupa o fundo e o seu clone comenta, recortado no canto, com legenda.'],
               ['narrado', 'Narrado com motion', 'Sua voz narra; o print da notícia fica fixado e as animações ilustram a fala.'],
               ['gravado', 'Vou gravar e enviar', 'Você envia o vídeo bruto depois, na tela da produção.'],

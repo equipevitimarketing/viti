@@ -7,6 +7,7 @@ import { CampoTexto } from '../components/Microfone'
 import Marca from '../components/Marca'
 import ConfigIA from '../components/ConfigIA'
 import ConfigClone from '../components/Clone'
+import PadraoReels from '../components/PadraoReels'
 import Redes from '../components/Redes'
 import PadraoCarrossel from '../components/PadraoCarrossel'
 
@@ -45,6 +46,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
   }
   const continuar = (n: number) => n < PASSOS.length && <button type="button" className="btn" onClick={() => ir(n + 1)}>Continuar para o passo {n + 1}</button>
 
+  const salvarLinha = async (linha: Record<string, unknown>) => { await api(`/api/empresas/${id}`, { metodo: 'PATCH', corpo: { linhaEditorial: linha } }); setE((x: any) => ({ ...x, linhaEditorial: linha })) }
   const corpo: Record<number, React.ReactNode> = {
     1: <>
       <label className="campo">Site<input type="text" value={e.site ?? ''} onChange={(x) => setE({ ...e, site: x.target.value })} placeholder="https://" /></label>
@@ -67,7 +69,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       <label className="campo">Hashtags da marca (sem #, separadas por espaço)<input type="text" value={(l.hashtags ?? []).join(' ')} onChange={(x) => setL('hashtags', x.target.value.split(/\s+/).filter(Boolean))} /></label>
       <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(4)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
-    4: <><PadraoCarrossel e={e} aoSalvar={async (linha) => { await api(`/api/empresas/${id}`, { metodo: 'PATCH', corpo: { linhaEditorial: linha } }); setE({ ...e, linhaEditorial: linha as any }) }} /><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
+    4: <><PadraoCarrossel e={e} aoSalvar={salvarLinha} /><PadraoReels e={e} aoSalvar={salvarLinha} /><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
     5: <><ConfigIA empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
     6: <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />,
   }

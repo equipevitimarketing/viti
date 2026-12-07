@@ -25,6 +25,13 @@
     V.FORMATS.narrado = { ...V.FORMATS["9x16"], lower: 0.548, cap: 0.705 };
     V.setup({ words: window.WORDS, duration: P.duracao, format: clone ? "clone" : "narrado" });
     document.body.classList.add(clone ? "modo-clone" : "modo-narrado");
+    // identidade do cliente: cor de destaque e fundos da paleta dele no lugar do vermelho e azul-marinho da Viti
+    const cores = (P.marca && P.marca.cores) || {};
+    const raiz = document.documentElement.style;
+    const luz = (h) => { const n = parseInt(h.slice(1), 16); return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); };
+    if (cores.destaque) { raiz.setProperty("--red", cores.destaque); if (luz(cores.destaque) > 165) document.body.classList.add("acento-claro"); }
+    if (cores.escuro) raiz.setProperty("--dark", cores.escuro);
+    if (cores.claro) raiz.setProperty("--light", cores.claro);
 
     /* ---------- tempo: trecho da fala -> segundos ---------- */
     const N = V.words.length;
@@ -77,7 +84,7 @@
           V.tl.to(cam, { x: tx, y: ty, scale: S, duration: d, ease: "power3.inOut" }, t);
           const p = 14 / zoom;
           const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-          Object.entries({ x: x - p, y: y - p, width: rw + 2 * p, height: rh + 2 * p, rx: 10, fill: "none", stroke: "#E8112B", "stroke-width": 6 / S }).forEach(([k, val]) => r.setAttribute(k, val));
+          Object.entries({ x: x - p, y: y - p, width: rw + 2 * p, height: rh + 2 * p, rx: 10, fill: "none", stroke: getComputedStyle(document.documentElement).getPropertyValue("--red").trim() || "#E8112B", "stroke-width": 6 / S }).forEach(([k, val]) => r.setAttribute(k, val));
           svg.appendChild(r);
           const L = 2 * (rw + rh + 4 * p);
           V.tl.set(r, { opacity: 0 }, 0);

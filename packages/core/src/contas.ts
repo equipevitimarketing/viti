@@ -56,6 +56,10 @@ const Linha = z.object({
     verificado: z.boolean().default(false),
     fotoPerfil: z.string().trim().max(60).default(""),
   }),
+  // Formato do Reels: automático (reveza; opinião usa o clone) ou fixo.
+  reels: z.object({
+    modo: z.enum(["automatico", "clone", "narrado", "gravado"]).default("automatico"),
+  }),
 }).partial();
 
 const slugify = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");

@@ -119,12 +119,23 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   }
   const ig = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId: p.empresaId, rede: "instagram" } } });
   const handle = ig?.perfil ? (ig.perfil.startsWith("@") ? ig.perfil : `@${ig.perfil.replace(/^https?:\/\/(www\.)?instagram\.com\//, "").replace(/\/.*$/, "")}`) : viti ? "@vitimarketing" : "";
+  // Cores da identidade do cliente (guia aprendido): destaque e os fundos claro/escuro da paleta. A Viti usa as do motor.
+  const guia = viti ? null : await db.guiaMarca.findUnique({ where: { empresaId: p.empresaId } });
+  const g = guia?.status === "pronto" ? (guia.guia as { corDestaque?: string; cores?: { hex: string }[] }) : null;
+  const hex = (h?: string) => (h && /^#[0-9a-f]{6}$/i.test(h) ? h : null);
+  const luz = (h: string) => { const n = parseInt(h.slice(1), 16); return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); };
+  const paleta = (g?.cores ?? []).map((x) => hex(x.hex)).filter((x): x is string => !!x).sort((a, b) => luz(a) - luz(b));
+  const cores = {
+    destaque: hex(g?.corDestaque),
+    escuro: paleta[0] && luz(paleta[0]) < 60 ? paleta[0] : null,
+    claro: paleta.length && luz(paleta[paleta.length - 1]) > 215 ? paleta[paleta.length - 1] : null,
+  };
   const plano: Plano = {
     modo, titulo: r.titulo, fimFala: +fimFala.toFixed(3), duracao: +(fimFala + 2.4).toFixed(3),
     kicker: r.kicker, palavrasChave: r.palavrasChave,
     fonte: fonte?.veiculo || fonte?.titulo ? { veiculo: fonte.veiculo ?? "", titulo: fonte.titulo ?? "", data: fonte.data ?? "" } : null,
     print, imagens, cenas: r.cenas,
-    marca: { nome: empresa?.nome ?? "", handle, logo, viti, fraseFinal: r.fraseFinal, destaqueFinal: r.destaqueFinal },
+    marca: { nome: empresa?.nome ?? "", handle, logo, viti, fraseFinal: r.fraseFinal, destaqueFinal: r.destaqueFinal, cores },
   };
   await prepararPagina(dir, plano, palavras);
 
