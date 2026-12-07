@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
 import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
-import { contasMeta, publicarFacebook, publicarInstagram } from "./lib/meta.js";
+import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram } from "./lib/meta.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
@@ -27,8 +27,13 @@ import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { modoDemo } from "./gerar/claude.js";
 
-const app = Fastify({ logger: { level: "info" }, trustProxy: true });
-await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:"] } } });
+// O retorno do login das redes traz code e state na URL: o log guarda só o caminho.
+const semSegredo = (url: string) => (url.startsWith("/api/redes/") ? url.split("?")[0] : url);
+const app = Fastify({
+  logger: { level: "info", serializers: { req: (r) => ({ method: r.method, url: semSegredo(r.url), host: r.host, remoteAddress: r.ip }) } },
+  trustProxy: true,
+});
+await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "https://*.fbcdn.net", "https://*.cdninstagram.com"] } } });
 // Vídeo bruto pode ser grande; os outros tipos têm limite próprio checado na rota.
 const LIMITE_VIDEO = 500 * 1024 * 1024;
 await app.register(multipart, { limits: { fileSize: LIMITE_VIDEO, files: 10 } });
@@ -270,16 +275,51 @@ app.put("/api/redes/:empresaId", { preHandler: exigeLogin }, async (req, rep) =>
   return { ok: true };
 });
 
+// Página que a janelinha de login mostra no fim. Avisa a tela de Configurações (BroadcastChannel funciona
+// mesmo quando a rede corta o window.opener) e fecha sozinha. O script leva um nonce próprio por causa da CSP.
+const NONCE_RETORNO = randomUUID().replace(/-/g, "");
 const paginaRetorno = (ok: boolean, msg: string) => `<!doctype html><meta charset="utf-8"><title>Conexão</title>
 <body style="font-family:system-ui;background:#0b0c0f;color:#f2f2f3;display:grid;place-items:center;height:100vh;margin:0;text-align:center">
 <div><p style="font-size:18px">${msg.replace(/[<>&"]/g, "")}</p><p style="color:#a6a8ae">Esta janela fecha sozinha.</p></div>
-<script>try{window.opener&&window.opener.postMessage({vitiRede:${ok ? "true" : "false"}},location.origin)}catch(e){};setTimeout(function(){window.close()},${ok ? 1200 : 4000})</script></body>`;
+<script nonce="${NONCE_RETORNO}">var m={vitiRede:${ok ? "true" : "false"}};try{new BroadcastChannel("viti-redes").postMessage(m)}catch(e){};try{window.opener&&window.opener.postMessage(m,location.origin)}catch(e){};setTimeout(function(){window.close()},${ok ? 1200 : 4000})</script></body>`;
+const cspRetorno = `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${NONCE_RETORNO}'`;
+
+// Grava a conexão da Meta nas duas redes, mantendo a Página que cada uma já usava.
+async function salvarMeta(empresaId: string, m: Awaited<ReturnType<typeof contasMeta>>, novaConexao = true) {
+  const tokenCifrado = cifrar(JSON.stringify({ token: m.tokenUsuario, paginas: m.paginas.map(({ id, token, igId }) => ({ id, token, igId })) }));
+  const paginas = m.paginas.map(({ token, ...x }) => x);
+  for (const rede of ["instagram", "facebook"] as const) {
+    const atual = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
+    const anterior = (atual?.dados as { paginaId?: string } | null)?.paginaId;
+    const validas = rede === "instagram" ? paginas.filter((x) => x.igId) : paginas;
+    const paginaId = validas.find((x) => x.id === anterior)?.id ?? validas[0]?.id ?? null;
+    const dados = { paginas, paginaId };
+    const tempo = novaConexao ? { expiraEm: m.expiraEm, conectadoEm: new Date() } : {};
+    await db.redeConta.upsert({
+      where: { empresaId_rede: { empresaId, rede } },
+      create: { empresaId, rede, ativa: false, status: "conectada", dados, tokenCifrado, ...tempo },
+      update: { status: "conectada", dados, tokenCifrado, ...tempo },
+    });
+  }
+}
+
+// Relê as Páginas (nomes e fotos) com o token já guardado, sem abrir o login de novo.
+app.post("/api/redes/:empresaId/meta/atualizar", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  const conta = await db.redeConta.findFirst({ where: { empresaId, rede: { in: ["instagram", "facebook"] }, status: "conectada", tokenCifrado: { not: null } } });
+  if (!conta?.tokenCifrado) return rep.code(404).send({ erro: "Meta não conectada" });
+  const { token } = JSON.parse(decifrar(conta.tokenCifrado)) as { token: string };
+  const m = await paginasMeta(token);
+  await salvarMeta(empresaId, { tokenUsuario: token, expiraEm: conta.expiraEm, paginas: m }, false);
+  return { ok: true };
+});
 
 // Abre o login oficial da rede numa janela pequena; o cliente não sai da plataforma e a senha nunca passa por aqui.
 app.get("/api/redes/conectar/:provedor", { preHandler: exigeLogin }, async (req, rep) => {
   const provedor = (req.params as { provedor: string }).provedor as Provedor;
   const { empresaId } = req.query as { empresaId?: string };
-  rep.type("text/html");
+  rep.type("text/html").header("Content-Security-Policy", cspRetorno);
   if (!(provedor in PROVEDORES) || !empresaId) return rep.code(400).send(paginaRetorno(false, "Pedido de conexão inválido."));
   if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send(paginaRetorno(false, "Seu perfil não pode conectar redes desta conta."));
   if (!provedorPronto(provedor)) return rep.send(paginaRetorno(false, `A conexão com ${PROVEDORES[provedor].nome} ainda não foi liberada. A Viti está concluindo a aprovação do app nessa rede.`));
@@ -290,7 +330,7 @@ app.get("/api/redes/conectar/:provedor", { preHandler: exigeLogin }, async (req,
 app.get("/api/redes/retorno/:provedor", async (req, rep) => {
   const provedor = (req.params as { provedor: string }).provedor as Provedor;
   const q = req.query as { code?: string; state?: string; error?: string; error_description?: string };
-  rep.type("text/html");
+  rep.type("text/html").header("Content-Security-Policy", cspRetorno);
   if (q.error) return rep.send(paginaRetorno(false, `A conexão foi cancelada: ${q.error_description ?? q.error}.`));
   let partes: string[];
   try { partes = (app.jwt.verify<{ id: string }>(q.state ?? "")).id.split("|"); } catch { return rep.code(400).send(paginaRetorno(false, "O link de conexão expirou. Tente de novo.")); }
@@ -302,20 +342,7 @@ app.get("/api/redes/retorno/:provedor", async (req, rep) => {
       // Token longo + token de cada Página (não expira). Cada rede guarda a Página escolhida.
       const m = await contasMeta(t.token);
       if (!m.paginas.length) return rep.send(paginaRetorno(false, "Nenhuma Página do Facebook foi autorizada. Conecte de novo e marque a Página da empresa."));
-      const tokenCifrado = cifrar(JSON.stringify({ token: m.tokenUsuario, paginas: m.paginas.map(({ id, token, igId }) => ({ id, token, igId })) }));
-      const paginas = m.paginas.map(({ id, nome, igId, igUser }) => ({ id, nome, igId, instagram: igUser }));
-      for (const rede of ["instagram", "facebook"] as const) {
-        const atual = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
-        const anterior = (atual?.dados as { paginaId?: string } | null)?.paginaId;
-        const validas = rede === "instagram" ? paginas.filter((x) => x.igId) : paginas;
-        const paginaId = validas.find((x) => x.id === anterior)?.id ?? validas[0]?.id ?? null;
-        const dados = { paginas, paginaId };
-        await db.redeConta.upsert({
-          where: { empresaId_rede: { empresaId, rede } },
-          create: { empresaId, rede, ativa: false, status: "conectada", dados, tokenCifrado, expiraEm: m.expiraEm, conectadoEm: new Date() },
-          update: { status: "conectada", dados, tokenCifrado, expiraEm: m.expiraEm, conectadoEm: new Date() },
-        });
-      }
+      await salvarMeta(empresaId, m);
       return rep.send(paginaRetorno(true, "Facebook e Instagram conectados."));
     }
     const dados = await dadosDaConta(provedor, t.token);
@@ -392,9 +419,14 @@ app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req
     podePublicar: podeAprovar(req.user, p.empresaId),
     redes: ["instagram", "facebook"].map((rede) => {
       const c = contas.find((x) => x.rede === rede);
-      const d = c?.dados as { paginaId?: string; paginas?: { id: string; nome: string; instagram: string | null }[] } | null;
+      const d = c?.dados as { paginaId?: string; paginas?: { id: string; nome: string; igUser?: string | null; instagram?: string | null; foto?: string | null; igFoto?: string | null }[] } | null;
       const pg = d?.paginas?.find((x) => x.id === d.paginaId);
-      return { rede, ativa: c?.ativa ?? false, conectada: c?.status === "conectada" && !!pg, conta: pg ? (rede === "instagram" ? (pg.instagram ? `@${pg.instagram}` : null) : pg.nome) : null };
+      const ig = pg?.igUser ?? pg?.instagram;
+      return {
+        rede, ativa: c?.ativa ?? false, conectada: c?.status === "conectada" && !!pg,
+        conta: pg ? (rede === "instagram" ? (ig ? `@${ig}` : null) : pg.nome) : null,
+        foto: pg ? (rede === "instagram" ? pg.igFoto ?? null : pg.foto ?? null) : null,
+      };
     }),
     publicacoes: publicacoes.map(({ imagens, ...x }) => x),
   };

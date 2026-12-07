@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { Avatar, IconeRede } from './IconeRede'
 
 export type RedeCfg = {
   id: string; nome: string; campo: string; conexao: string | null; nomeConexao: string | null; conexaoDisponivel: boolean
@@ -21,16 +22,23 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
 
   const carregar = useCallback(() => api(`/api/redes/${empresaId}`).then((x) => { setD(x); setSalvo(true) }), [empresaId])
   useEffect(() => { carregar() }, [carregar])
-  // A janela de login avisa quando termina.
+  // A janela de login avisa quando termina: BroadcastChannel (a Meta corta o window.opener), postMessage e,
+  // por garantia, a volta do foco para esta aba.
   useEffect(() => {
-    const ouvir = (e: MessageEvent) => {
-      if (e.origin !== location.origin || !e.data?.vitiRede) return
-      setMsg(e.data.vitiRede === true ? 'Conta conectada.' : '')
-      carregar()
-    }
+    const aoAvisar = (dado: any) => { if (!dado?.vitiRede) return; setMsg(dado.vitiRede === true ? 'Conta conectada.' : ''); carregar() }
+    const ouvir = (e: MessageEvent) => { if (e.origin === location.origin) aoAvisar(e.data) }
+    let canal: BroadcastChannel | null = null
+    try { canal = new BroadcastChannel('viti-redes'); canal.onmessage = (e) => aoAvisar(e.data) } catch { /* navegador antigo */ }
+    const foco = () => carregar()
     window.addEventListener('message', ouvir)
-    return () => window.removeEventListener('message', ouvir)
+    window.addEventListener('focus', foco)
+    return () => { window.removeEventListener('message', ouvir); window.removeEventListener('focus', foco); canal?.close() }
   }, [carregar])
+  // Conexões feitas antes das fotos existirem: relê as Páginas uma vez, sem pedir login de novo.
+  const semFoto = !!d?.redes.some((r) => r.conexao === 'meta' && r.status === 'conectada' && r.dados?.paginas?.length && !('foto' in r.dados.paginas[0]))
+  useEffect(() => {
+    if (semFoto) api(`/api/redes/${empresaId}/meta/atualizar`, { metodo: 'POST' }).then(carregar).catch(() => {})
+  }, [semFoto, empresaId, carregar])
   if (!d) return null
 
   const mudar = (id: string, campo: 'ativa' | 'perfil', valor: unknown) => {
@@ -46,8 +54,11 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
   const conectar = async (r: RedeCfg) => {
     if (!salvo) await salvar()
     const w = 560, h = 720
-    window.open(`/api/redes/conectar/${r.conexao}?empresaId=${encodeURIComponent(empresaId)}`, 'viti-conexao',
+    const jan = window.open(`/api/redes/conectar/${r.conexao}?empresaId=${encodeURIComponent(empresaId)}`, 'viti-conexao',
       `width=${w},height=${h},left=${Math.max(0, (screen.width - w) / 2)},top=${Math.max(0, (screen.height - h) / 2)}`)
+    // Última garantia: quando a janela fecha, relê as redes.
+    const t = setInterval(() => { if (!jan || jan.closed) { clearInterval(t); carregar() } }, 1500)
+    setTimeout(() => clearInterval(t), 10 * 60_000)
   }
   const desconectar = async (r: RedeCfg) => {
     const juntas = d.redes.filter((x) => x.conexao === r.conexao && x.status === 'conectada').map((x) => x.nome)
@@ -75,13 +86,13 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
       {ativas.map((r, i) => (
         <div key={r.id} className="rede-bloco">
           <div className="peca-topo" style={{ marginBottom: 10 }}>
-            <div className="titulo"><span className="rede-num">2.{i + 1}</span><h3 style={{ margin: 0 }}>{r.nome}</h3></div>
+            <div className="titulo"><span className="rede-num">2.{i + 1}</span><IconeRede rede={r.id} /><h3 style={{ margin: 0 }}>{r.nome}</h3></div>
             {r.conexao && <span className={`chip ${r.status === 'conectada' ? 'aprovada' : r.status === 'expirada' ? 'erro' : ''}`}>
               {r.status === 'conectada' ? 'Conectada' : r.status === 'expirada' ? 'Conexão expirada' : 'Não conectada'}</span>}
           </div>
-          <label className="campo">{r.campo}
+          {!(r.status === 'conectada' && r.dados?.paginas) && <label className="campo">{r.campo}
             <input type="text" value={r.perfil} disabled={!d.podeEditar} onChange={(e) => mudar(r.id, 'perfil', e.target.value)} />
-          </label>
+          </label>}
           {r.conexao && (
             <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
               {r.status === 'conectada' && !r.dados?.paginas && <p className="sub" style={{ fontSize: 14, margin: 0 }}>Conta ligada: <strong>{contaLigada(r)}</strong>{r.conectadoEm && ` · desde ${new Date(r.conectadoEm).toLocaleDateString('pt-BR')}`}</p>}
@@ -92,7 +103,7 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
                   : <button type="button" className="btn pequeno" disabled title="A Viti está concluindo a aprovação do app nesta rede">{`Conectar com ${r.nomeConexao}`}</button>)}
                 {d.podeEditar && r.status === 'conectada' && <button type="button" className="btn pequeno" onClick={() => desconectar(r)}>Desconectar</button>}
               </div>
-              <p className="sub" style={{ fontSize: 13, margin: 0 }}>
+              {r.status !== 'conectada' && <p className="sub" style={{ fontSize: 13, margin: 0 }}>
                 {r.conexaoDisponivel
                   ? `Abre o login oficial do ${r.nomeConexao} numa janela pequena. Você autoriza lá e volta direto para cá. A Viti nunca vê a sua senha.`
                   : `Aguardando a aprovação do app da Viti no ${r.nomeConexao}. Deixe o perfil preenchido: quando liberar, é só clicar em conectar.`}
@@ -107,24 +118,39 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
   )
 }
 
-// Meta: a conexão traz todas as Páginas autorizadas; aqui o cliente escolhe qual cada rede usa.
+// Meta: a conexão traz todas as Páginas autorizadas. Mostra a conta em uso com a foto; se houver mais de uma, dá para trocar.
+type PaginaCfg = { id: string; nome: string; foto?: string | null; igId: string | null; igUser?: string | null; instagram?: string | null; igFoto?: string | null }
 function EscolhaPagina({ r, empresaId, podeEditar, aoMudar }: { r: RedeCfg; empresaId: string; podeEditar: boolean; aoMudar: () => void }) {
-  const paginas = (r.dados.paginas as { id: string; nome: string; instagram: string | null; igId: string | null }[])
-    .filter((p) => r.id !== 'instagram' || p.igId)
+  const ig = r.id === 'instagram'
+  const paginas = (r.dados.paginas as PaginaCfg[]).filter((p) => !ig || p.igId)
   const [erro, setErro] = useState('')
-  if (!paginas.length) return <div className="erro-msg">{r.id === 'instagram'
+  if (!paginas.length) return <div className="erro-msg">{ig
     ? 'Nenhuma Página autorizada tem Instagram profissional ligado. No Instagram, mude para conta profissional e ligue à Página do Facebook; depois clique em Reconectar.'
     : 'Nenhuma Página foi autorizada. Clique em Reconectar e marque a Página da empresa.'}</div>
+  const usuario = (p: PaginaCfg) => p.igUser ?? p.instagram ?? ''
+  const atual = paginas.find((p) => p.id === r.dados.paginaId) ?? paginas[0]
   const escolher = async (paginaId: string) => {
     setErro('')
     try { await api(`/api/redes/${empresaId}/pagina`, { metodo: 'PUT', corpo: { rede: r.id, paginaId } }); aoMudar() } catch (x: any) { setErro(x.message) }
   }
   return (
-    <label className="campo">{r.id === 'instagram' ? 'Perfil do Instagram que vai publicar' : 'Página do Facebook que vai publicar'}
-      <select value={r.dados.paginaId ?? ''} disabled={!podeEditar} onChange={(e) => escolher(e.target.value)}>
-        {paginas.map((p) => <option key={p.id} value={p.id}>{r.id === 'instagram' ? `@${p.instagram} (Página ${p.nome})` : p.nome}</option>)}
-      </select>
+    <div style={{ display: 'grid', gap: 10 }}>
+      <div className="conta-ligada">
+        <Avatar foto={ig ? atual.igFoto : atual.foto} nome={ig ? usuario(atual) : atual.nome} tamanho={44} />
+        <div className="conta-ligada-txt">
+          <strong>{ig ? `@${usuario(atual)}` : atual.nome}</strong>
+          <span><IconeRede rede={r.id} tamanho={13} /> {ig ? `Instagram ligado à Página ${atual.nome}` : 'Página do Facebook'}</span>
+        </div>
+        <span className="conta-ok">Publicando por aqui</span>
+      </div>
+      {paginas.length > 1 && (
+        <label className="campo">{ig ? 'Trocar o perfil que publica' : 'Trocar a Página que publica'}
+          <select value={atual.id} disabled={!podeEditar} onChange={(e) => escolher(e.target.value)}>
+            {paginas.map((p) => <option key={p.id} value={p.id}>{ig ? `@${usuario(p)} (Página ${p.nome})` : p.nome}</option>)}
+          </select>
+        </label>
+      )}
       {erro && <span className="erro-msg">{erro}</span>}
-    </label>
+    </div>
   )
 }

@@ -18,7 +18,7 @@ async function graph<T = any>(caminho: string, params: Record<string, string> = 
   return d as T;
 }
 
-export type PaginaMeta = { id: string; nome: string; token: string; igId: string | null; igUser: string | null };
+export type PaginaMeta = { id: string; nome: string; token: string; foto: string | null; igId: string | null; igUser: string | null; igFoto: string | null };
 
 // Troca o token curto (1 a 2 h) por um de ~60 dias e pega o token de cada Página.
 // Token de Página obtido a partir de um token de usuário longo não expira.
@@ -26,15 +26,7 @@ export async function contasMeta(tokenCurto: string) {
   const longo = await graph<{ access_token: string; expires_in?: number }>("oauth/access_token", {
     grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET!, fb_exchange_token: tokenCurto,
   });
-  const paginas: PaginaMeta[] = [];
-  let depois: string | undefined;
-  do {
-    const d = await graph<{ data: any[]; paging?: { cursors?: { after?: string }; next?: string } }>("me/accounts", {
-      fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100", access_token: longo.access_token, ...(depois ? { after: depois } : {}),
-    });
-    for (const p of d.data ?? []) paginas.push({ id: p.id, nome: p.name, token: p.access_token, igId: p.instagram_business_account?.id ?? null, igUser: p.instagram_business_account?.username ?? null });
-    depois = d.paging?.next ? d.paging.cursors?.after : undefined;
-  } while (depois);
+  const paginas = await paginasMeta(longo.access_token);
   return { tokenUsuario: longo.access_token, expiraEm: longo.expires_in ? new Date(Date.now() + longo.expires_in * 1000) : null, paginas };
 }
 
@@ -72,4 +64,22 @@ export async function publicarFacebook(paginaId: string, token: string, imagens:
     message: texto, attached_media: JSON.stringify(fotos.map((id) => ({ media_fbid: id }))), access_token: token,
   }, "POST");
   return { id: post.id, link: `https://www.facebook.com/${post.id}` };
+}
+
+// Páginas que o usuário autorizou, com o token de cada uma, a foto e o Instagram profissional ligado.
+export async function paginasMeta(tokenUsuario: string) {
+  const paginas: PaginaMeta[] = [];
+  let depois: string | undefined;
+  do {
+    const d = await graph<{ data: any[]; paging?: { cursors?: { after?: string }; next?: string } }>("me/accounts", {
+      fields: "id,name,access_token,picture.type(square){url},instagram_business_account{id,username,profile_picture_url}",
+      limit: "100", access_token: tokenUsuario, ...(depois ? { after: depois } : {}),
+    });
+    for (const p of d.data ?? []) {
+      const ig = p.instagram_business_account;
+      paginas.push({ id: p.id, nome: p.name, token: p.access_token, foto: p.picture?.data?.url ?? null, igId: ig?.id ?? null, igUser: ig?.username ?? null, igFoto: ig?.profile_picture_url ?? null });
+    }
+    depois = d.paging?.next ? d.paging.cursors?.after : undefined;
+  } while (depois);
+  return paginas;
 }

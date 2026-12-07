@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ErroApi, NOME_REDE, type Peca, type Producao } from '../api'
 import { slidesEmJpeg } from './exportarSlides'
+import { Avatar, IconeRede } from './IconeRede'
 
 type Dados = {
   podePublicar: boolean
-  redes: { rede: 'instagram' | 'facebook'; ativa: boolean; conectada: boolean; conta: string | null }[]
+  redes: { rede: 'instagram' | 'facebook'; ativa: boolean; conectada: boolean; conta: string | null; foto: string | null }[]
   publicacoes: { id: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string }[]
 }
 const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook' }
@@ -50,15 +51,27 @@ export default function Publicacao({ producao, carrossel, legenda, aprovadas, to
     <div className="cartao peca">
       <div className="peca-topo"><h2>Publicação</h2><span className="rotulo">{aprovadas} de {total} peças aprovadas</span></div>
       {d && visiveis.length === 0 && <p className="sub" style={{ fontSize: 14 }}>Nenhuma rede ligada. Marque e conecte Instagram ou Facebook em Configurações, passo 2.</p>}
-      <div className="publicar">
+      <div className="pub-grade">
         {d && visiveis.map((r) => {
           const ja = feita(r.rede)
           const esta = ocupado.startsWith(`${r.rede}:`)
-          return ja
-            ? <a key={r.rede} className="btn ok" href={ja.link ?? '#'} target="_blank" rel="noreferrer">Publicado no {NOME[r.rede]} · ver post</a>
-            : <button key={r.rede} className="btn primario" disabled={!!ocupado || !r.conectada || !prontoParaPublicar || !d.podePublicar}
-                title={!r.conectada ? 'Conecte em Configurações, passo 2' : !prontoParaPublicar ? 'Aprove o carrossel e a legenda do Instagram' : !d.podePublicar ? 'Só quem aprova pode publicar' : undefined}
-                onClick={() => publicar(r)}>{esta ? ocupado.split(':')[1] : `Publicar carrossel no ${NOME[r.rede]}${r.conta ? ` (${r.conta})` : ''}`}</button>
+          const motivo = !r.conectada ? 'Conecte em Configurações, passo 2' : !prontoParaPublicar ? 'Aprove o carrossel e a legenda' : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
+          return (
+            <div key={r.rede} className={`pub-rede${ja ? ' feita' : ''}${esta ? ' ocupada' : ''}`}>
+              <div className="pub-cab"><IconeRede rede={r.rede} /><span>{NOME[r.rede]}</span>
+                <em className={ja ? 'ok' : motivo ? '' : 'pronta'}>{ja ? 'Publicado' : esta ? 'Publicando' : motivo ? 'Aguardando' : 'Pronto'}</em></div>
+              <div className="pub-conta">
+                <Avatar foto={r.foto} nome={r.conta ?? NOME[r.rede]} tamanho={36} />
+                <div><strong>{r.conta ?? 'Não conectado'}</strong><small>{ja ? `em ${new Date(ja.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : 'Carrossel + legenda do Instagram'}</small></div>
+              </div>
+              {ja
+                ? <a className="btn-pub ver" href={ja.link ?? '#'} target="_blank" rel="noreferrer"><span>Ver post publicado</span><i aria-hidden>↗</i></a>
+                : <button className="btn-pub" disabled={!!ocupado || !!motivo} onClick={() => publicar(r)}>
+                    <span>{esta ? ocupado.split(':')[1] : 'Publicar carrossel'}</span><i aria-hidden>{esta ? '' : '→'}</i>
+                  </button>}
+              {motivo && !ja && <small className="pub-motivo">{motivo}</small>}
+            </div>
+          )
         })}
       </div>
       {msg && <p className={msg.startsWith('Publicado') ? 'sub' : 'erro-msg'} style={{ fontSize: 14 }}>{msg}</p>}
