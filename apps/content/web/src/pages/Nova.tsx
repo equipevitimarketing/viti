@@ -38,6 +38,9 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   const [papelAnexo, setPapelAnexo] = useState('midia')
   const [pendentes, setPendentes] = useState<{ papel: string; arquivo: File }[]>([])
   const [instrucoes, setInstrucoes] = useState('')
+  // Vídeo: com o clone (opinião), narrado (voz + motion + print fixado) ou gravado pelo cliente
+  const [videoModo, setVideoModo] = useState<'clone' | 'narrado' | 'gravado'>('clone')
+  const [fonte, setFonte] = useState({ url: '', veiculo: '', titulo: '', data: '' })
   const ir = useNavigate()
 
   useEffect(() => { api<Formatos>('/api/formatos').then(setFormatos) }, [])
@@ -57,7 +60,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
     }
     try {
       const aguardarAnexos = pendentes.length > 0
-      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
+      const { id } = await api<{ id: string }>('/api/producoes', { corpo: { ...r, formatos: escolha, agendadaPara, videoModo: temVideo && videoModo !== 'gravado' ? videoModo : undefined, fonte: Object.values(fonte).some(Boolean) ? fonte : undefined, respostaEmAudio: usouAudio, instrucoes: instrucoes || undefined, aguardarAnexos, empresaId: eu.papel !== 'cliente' ? empresaId : undefined } })
       if (aguardarAnexos) {
         try {
           for (const { id: papel } of PAPEIS_ANEXO) {
@@ -72,6 +75,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   }
 
   const total = Object.values(escolha).flat().length
+  const temVideo = !!(escolha.instagram?.includes('reels') || escolha.youtube?.includes('shorts') || escolha.tiktok?.includes('video'))
 
   return (
     <form onSubmit={gerar}>
@@ -124,7 +128,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
 
       <div className="cartao" style={{ marginBottom: 24 }}>
         <h2 style={{ marginBottom: 4 }}>Formatos por rede</h2>
-        <p className="sub" style={{ marginBottom: 20 }}>O vídeo usa o bruto que você enviar depois, na tela da produção.</p>
+        <p className="sub" style={{ marginBottom: 20 }}>Reels, Shorts e vídeo do TikTok usam o mesmo vídeo 9:16. Escolha abaixo como ele é feito.</p>
         <div className="grade-redes">
           {formatos && Object.entries(formatos).map(([rede, info]) => (
             <div key={rede} className={`rede${info.ativo ? '' : ' desligada'}`}>
@@ -140,6 +144,36 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
           ))}
         </div>
       </div>
+
+      {temVideo && (
+        <div className="cartao identidade" style={{ marginBottom: 24 }}>
+          <div><h2 style={{ marginBottom: 4 }}>Vídeo</h2>
+            <p className="sub" style={{ fontSize: 14 }}>O Claude escreve o roteiro, o HeyGen gera a voz (e o clone), e o painel monta o vídeo 9:16 com legenda palavra por palavra, motion e o print do fato com crédito.</p></div>
+          <div className="modos-video">
+            {([
+              ['clone', 'Opinião com o meu clone', 'O fato ocupa o fundo e o seu clone comenta, recortado no canto, com legenda.'],
+              ['narrado', 'Narrado com motion', 'Sua voz narra; o print da notícia fica fixado e as animações ilustram a fala.'],
+              ['gravado', 'Vou gravar e enviar', 'Você envia o vídeo bruto depois, na tela da produção.'],
+            ] as const).map(([id, nome, dica]) => (
+              <label key={id} className={`modo-video${videoModo === id ? ' ativo' : ''}`}>
+                <input type="radio" name="videoModo" checked={videoModo === id} onChange={() => setVideoModo(id)} />
+                <strong>{nome}</strong><small>{dica}</small>
+              </label>
+            ))}
+          </div>
+          {videoModo !== 'gravado' && <>
+            <label className="campo">Link do fato comentado (matéria, decisão, publicação)
+              <input className="selecao" type="url" placeholder="https://..." value={fonte.url} onChange={(e) => setFonte((f) => ({ ...f, url: e.target.value }))} />
+              <small className="sub">O vídeo mostra o print da página original com o nome do veículo. Fotos de terceiros só entram se você enviar com licença em "Material desta produção".</small>
+            </label>
+            <div className="fonte-extra">
+              <label className="campo">Veículo<input className="selecao" placeholder="Ex.: Conjur, STJ, g1" value={fonte.veiculo} onChange={(e) => setFonte((f) => ({ ...f, veiculo: e.target.value }))} /></label>
+              <label className="campo">Data<input className="selecao" placeholder="05/12/2026" value={fonte.data} onChange={(e) => setFonte((f) => ({ ...f, data: e.target.value }))} /></label>
+              <label className="campo" style={{ flex: 2 }}>Manchete (se o link não abrir)<input className="selecao" value={fonte.titulo} onChange={(e) => setFonte((f) => ({ ...f, titulo: e.target.value }))} /></label>
+            </div>
+          </>}
+        </div>
+      )}
 
       <div className="acoes">
         <button className="btn primario" disabled={enviando || total === 0}>{enviando ? 'Enviando…' : quando === 'agendar' ? 'Agendar produção' : 'Gerar conteúdo'}</button>

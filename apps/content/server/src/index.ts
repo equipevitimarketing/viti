@@ -4,17 +4,18 @@ import helmet from "@fastify/helmet";
 import fstatic from "@fastify/static";
 import multipart from "@fastify/multipart";
 import { createReadStream } from "node:fs";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import mammoth from "mammoth";
 import { z } from "zod/v4";
 import path from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
 import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
-import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram } from "./lib/meta.js";
+import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook } from "./lib/meta.js";
+import { heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
@@ -22,7 +23,7 @@ import { createWriteStream } from "node:fs";
 import type { Ajuste } from "./gerar/pedidos.js";
 import type { GuiaMarca } from "./gerar/esquemas.js";
 import { db } from "./lib/db.js";
-import { filaGeracao } from "./lib/fila.js";
+import { filaGeracao, filaVideo } from "./lib/fila.js";
 import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { modoDemo } from "./gerar/claude.js";
@@ -33,7 +34,7 @@ const app = Fastify({
   logger: { level: "info", serializers: { req: (r) => ({ method: r.method, url: semSegredo(r.url), host: r.host, remoteAddress: r.ip }) } },
   trustProxy: true,
 });
-await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "https://*.fbcdn.net", "https://*.cdninstagram.com"] } } });
+await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "https://*.fbcdn.net", "https://*.cdninstagram.com", "https://*.heygen.ai", "https://*.heygen.com", "https://*.cloudfront.net"], "media-src": ["'self'", "https://*.heygen.ai", "https://*.heygen.com", "https://*.cloudfront.net"] } } });
 // Vídeo bruto pode ser grande; os outros tipos têm limite próprio checado na rota.
 const LIMITE_VIDEO = 500 * 1024 * 1024;
 await app.register(multipart, { limits: { fileSize: LIMITE_VIDEO, files: 10 } });
@@ -69,6 +70,15 @@ const NovaProducao = z.object({
   instrucoes: z.string().trim().max(50_000).optional(),
   // true = o painel ainda vai enviar anexos; a geração começa em /iniciar.
   aguardarAnexos: z.boolean().default(false),
+  // Vídeo: clone (opinião com o clone HeyGen), narrado (voz + motion + print fixado) ou vazio (bruto enviado pelo cliente)
+  videoModo: z.enum(["clone", "narrado"]).optional(),
+  // Fato comentado no vídeo/artigo de opinião
+  fonte: z.object({
+    url: z.string().trim().max(2000).refine((u) => !u || /^https?:\/\//i.test(u), "O link da fonte precisa começar com http"),
+    veiculo: z.string().trim().max(120).default(""),
+    titulo: z.string().trim().max(300).default(""),
+    data: z.string().trim().max(40).default(""),
+  }).optional(),
 });
 
 app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
@@ -92,15 +102,18 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
 
   const quando = dados.agendadaPara ? new Date(dados.agendadaPara) : null;
   const atraso = quando ? Math.max(0, quando.getTime() - Date.now()) : 0;
-  const { empresaId: _, agendadaPara: __, aguardarAnexos, ...respostas } = dados;
+  const { empresaId: _, agendadaPara: __, aguardarAnexos, fonte, videoModo, ...respostas } = dados;
+  const temVideo = pecas.some((p) => p.tipo === "video");
   const producao = await db.producao.create({
     data: {
       ...respostas,
+      videoModo: temVideo ? videoModo ?? null : null,
+      fonte: fonte && Object.values(fonte).some(Boolean) ? fonte : undefined,
       empresaId,
       criadoPorId: req.user.id,
       agendadaPara: quando,
       status: atraso > 0 ? "agendada" : "gerando",
-      pecas: { create: pecas.map((p) => ({ ...p, status: p.tipo === "video" ? "aguardando_video" : "na_fila" })) },
+      pecas: { create: pecas.map((p) => ({ ...p, status: p.tipo === "video" && !videoModo ? "aguardando_video" : "na_fila" })) },
     },
   });
   if (!aguardarAnexos) await iniciarProducao(producao.id, atraso);
@@ -390,10 +403,11 @@ app.put("/api/redes/:empresaId/pagina", { preHandler: exigeLogin }, async (req, 
 const PASTA_PUBLICA = path.join(DADOS_DIR, "publico");
 app.get("/publico/:pasta/:arquivo", async (req, rep) => {
   const { pasta, arquivo } = req.params as { pasta: string; arquivo: string };
-  if (!/^[a-f0-9-]{36}$/.test(pasta) || !/^\d{1,2}\.jpg$/.test(arquivo)) return rep.code(404).send({ erro: "Não encontrado" });
+  if (!/^[a-f0-9-]{36}$/.test(pasta) || !/^(\d{1,2}\.jpg|capa\.jpg|video\.mp4)$/.test(arquivo)) return rep.code(404).send({ erro: "Não encontrado" });
   const caminho = path.join(PASTA_PUBLICA, pasta, arquivo);
   if (!existsSync(caminho)) return rep.code(404).send({ erro: "Não encontrado" });
   rep.header("Cache-Control", "public, max-age=86400");
+  if (arquivo === "video.mp4") return enviarVideo(req, rep, caminho);
   return rep.type("image/jpeg").send(createReadStream(caminho));
 });
 
@@ -481,6 +495,116 @@ app.post("/api/pecas/:id/publicar", { preHandler: exigeLogin }, async (req, rep)
     req.log.error({ pecaId: peca.id, rede, erro }, "falha ao publicar");
     return rep.code(502).send({ erro });
   }
+});
+
+// --- Vídeo montado (opinião com clone ou narrado) ---
+// MP4 com suporte a Range (o navegador e a Meta pedem por partes).
+function enviarVideo(req: FastifyRequest, rep: any, caminho: string) {
+  const total = statSync(caminho).size;
+  const range = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range ?? ""));
+  rep.header("Accept-Ranges", "bytes").type("video/mp4");
+  if (!range) return rep.header("Content-Length", total).send(createReadStream(caminho));
+  const ini = range[1] ? Number(range[1]) : Math.max(0, total - Number(range[2]));
+  const fim = range[1] && range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+  if (ini >= total || ini > fim) return rep.code(416).header("Content-Range", `bytes */${total}`).send();
+  return rep.code(206).header("Content-Range", `bytes ${ini}-${fim}/${total}`).header("Content-Length", fim - ini + 1).send(createReadStream(caminho, { start: ini, end: fim }));
+}
+const arquivoDoVideo = (peca: { id: string; versao: number; producaoId: string }, nome: string) =>
+  path.join(pastaProducao(peca.producaoId), "video", `${peca.id}-v${peca.versao}`, nome);
+
+app.get("/api/pecas/:id/video", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca || peca.tipo !== "video") return rep.code(404).send({ erro: "Vídeo não encontrado" });
+  const caminho = arquivoDoVideo(peca, "final.mp4");
+  if (!existsSync(caminho)) return rep.code(404).send({ erro: "O vídeo ainda não foi montado" });
+  if ((req.query as { baixar?: string }).baixar) rep.header("Content-Disposition", `attachment; filename="${(peca.producao.titulo || "video").normalize("NFD").replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-").toLowerCase().slice(0, 60) || "video"}-reels.mp4"`);
+  return enviarVideo(req, rep, caminho);
+});
+app.get("/api/pecas/:id/video/capa", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca || peca.tipo !== "video") return rep.code(404).send({ erro: "Vídeo não encontrado" });
+  const caminho = arquivoDoVideo(peca, "capa.jpg");
+  if (!existsSync(caminho)) return rep.code(404).send({ erro: "Sem capa" });
+  return rep.type("image/jpeg").send(createReadStream(caminho));
+});
+
+// Monta de novo a mesma versão do roteiro (ex.: depois de instalar a chave do HeyGen ou trocar o clone).
+app.post("/api/pecas/:id/remontar", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca || peca.tipo !== "video") return rep.code(404).send({ erro: "Vídeo não encontrado" });
+  const c = peca.conteudo as { roteiro?: unknown; render?: Record<string, unknown> } | null;
+  if (!c?.roteiro) return rep.code(409).send({ erro: "O roteiro ainda não foi escrito" });
+  if (["aprovada", "publicada"].includes(peca.status)) return rep.code(409).send({ erro: "Reabra o vídeo antes de montar de novo" });
+  await db.peca.update({ where: { id: peca.id }, data: { status: "gerando", erro: null, conteudo: { ...c, render: { status: "na_fila", etapa: "Na fila da montagem" } } as object } });
+  await filaVideo.add("montar", { pecaId: peca.id, versao: peca.versao }, { jobId: `video-${peca.id}-v${peca.versao}-${Date.now()}`, attempts: 1, removeOnComplete: true, removeOnFail: true });
+  await atualizarStatusProducao(peca.producaoId);
+  return { ok: true };
+});
+
+// Publica o vídeo aprovado como Reels no Instagram ou vídeo na Página do Facebook, com a legenda aprovada.
+app.post("/api/pecas/:id/publicar-video", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca || peca.tipo !== "video") return rep.code(404).send({ erro: "Vídeo não encontrado" });
+  if (!podeAprovar(req.user, peca.producao.empresaId)) return rep.code(403).send({ erro: "Só quem aprova pode publicar" });
+  if (!["aprovada", "publicada"].includes(peca.status)) return rep.code(409).send({ erro: "Aprove o vídeo antes de publicar" });
+  const { rede } = z.object({ rede: z.enum(["instagram", "facebook"]) }).parse(req.body);
+  const final = arquivoDoVideo(peca, "final.mp4");
+  if (!existsSync(final)) return rep.code(409).send({ erro: "O vídeo não está montado" });
+  if (await db.publicacao.findFirst({ where: { pecaId: peca.id, rede, OR: [{ status: "publicada" }, { status: "publicando", criadoEm: { gt: new Date(Date.now() - 15 * 60_000) } }] } }))
+    return rep.code(409).send({ erro: `Este vídeo já foi publicado (ou está sendo publicado) no ${rede === "instagram" ? "Instagram" : "Facebook"}` });
+  const legenda = await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "legenda", rede: "instagram" } });
+  if (legenda && !["aprovada", "publicada"].includes(legenda.status)) return rep.code(409).send({ erro: "Aprove a legenda do Instagram antes de publicar" });
+  const lc = legenda?.conteudo as { texto?: string; hashtags?: string[] } | null;
+  const texto = [lc?.texto ?? "", (lc?.hashtags ?? []).map((h) => `#${h}`).join(" ")].filter(Boolean).join("\n\n");
+
+  const pasta = randomUUID();
+  await mkdir(path.join(PASTA_PUBLICA, pasta), { recursive: true });
+  await copyFile(final, path.join(PASTA_PUBLICA, pasta, "video.mp4"));
+  const temCapa = existsSync(arquivoDoVideo(peca, "capa.jpg"));
+  if (temCapa) await copyFile(arquivoDoVideo(peca, "capa.jpg"), path.join(PASTA_PUBLICA, pasta, "capa.jpg"));
+  const base = `${(process.env.URL_PUBLICA ?? "https://content.vitimarketing.com.br").replace(/\/$/, "")}/publico/${pasta}`;
+  const pub = await db.publicacao.create({ data: { producaoId: peca.producaoId, pecaId: peca.id, rede, status: "publicando", imagens: [`${base}/video.mp4`], usuarioId: req.user.id } });
+  try {
+    const pg = await credencialMeta(peca.producao.empresaId, rede);
+    const r = rede === "instagram"
+      ? await publicarReelInstagram(pg.igId!, pg.token, `${base}/video.mp4`, texto, temCapa ? `${base}/capa.jpg` : undefined)
+      : await publicarVideoFacebook(pg.id, pg.token, `${base}/video.mp4`, texto);
+    await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link } });
+    await db.peca.update({ where: { id: peca.id }, data: { status: "publicada" } });
+    if (legenda && rede === "instagram") await db.peca.update({ where: { id: legenda.id }, data: { status: "publicada" } });
+    await atualizarStatusProducao(peca.producaoId);
+    req.log.info({ pecaId: peca.id, rede, externoId: r.id }, "vídeo publicado");
+    return { ok: true, link: r.link };
+  } catch (e) {
+    const erro = (e as Error).message;
+    await db.publicacao.update({ where: { id: pub.id }, data: { status: "erro", erro } });
+    req.log.error({ pecaId: peca.id, rede, erro }, "falha ao publicar vídeo");
+    return rep.code(502).send({ erro });
+  }
+});
+
+// --- Clone e voz do HeyGen por cliente ---
+app.get("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  const c = await db.configIA.findUnique({ where: { empresaId } });
+  const escolha = { avatarId: c?.heygenAvatarId ?? null, avatarNome: c?.heygenAvatarNome ?? null, vozId: c?.heygenVozId ?? null, vozNome: c?.heygenVozNome ?? null };
+  const podeEditar = podeEditarMarca(req.user, empresaId);
+  if (!heygenPronto()) return { pronto: false, podeEditar, escolha, avatares: [], vozes: [] };
+  try {
+    const [avatares, vozes] = await Promise.all([listarAvatares(), listarVozes()]);
+    return { pronto: true, podeEditar, escolha, avatares, vozes };
+  } catch (e) {
+    return { pronto: true, podeEditar, escolha, avatares: [], vozes: [], erro: (e as Error).message };
+  }
+});
+app.put("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Sem permissão" });
+  const d = z.object({ avatarId: z.string().max(120).nullable(), avatarNome: z.string().max(200).nullable(), vozId: z.string().max(120).nullable(), vozNome: z.string().max(200).nullable() }).parse(req.body);
+  const data = { heygenAvatarId: d.avatarId, heygenAvatarNome: d.avatarNome, heygenVozId: d.vozId, heygenVozNome: d.vozNome };
+  await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
+  return { ok: true };
 });
 
 const LIMITE_INSIGHTS = 15;

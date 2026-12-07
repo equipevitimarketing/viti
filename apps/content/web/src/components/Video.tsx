@@ -1,0 +1,110 @@
+import { useState } from 'react'
+import { api, NOME_STATUS, type Peca } from '../api'
+import { CampoTexto } from './Microfone'
+
+const NOME_CENA: Record<string, string> = {
+  manchete: 'Frase na tela', lista: 'Lista', numero: 'Número', comparacao: 'Comparação', tela_cheia: 'Tela cheia',
+  destaque_fonte: 'Destaque da fonte', mostrar_imagem: 'Imagem do fato', cta: 'Chamada',
+}
+
+// Vídeo de opinião (clone) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
+export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovada }: { peca: Peca; podeAprovar: boolean; aoMudar: () => void; legendaAprovada: boolean }) {
+  const [painel, setPainel] = useState<'ajuste' | 'refazer' | null>(null)
+  const [pedido, setPedido] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [msg, setMsg] = useState('')
+  const c = peca.conteudo as { modo?: 'clone' | 'narrado'; roteiro?: any; render?: { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string } } | null
+  const r = c?.render
+  const roteiro = c?.roteiro
+  const pronto = r?.status === 'pronto' && r.video
+  const andamento = ['na_fila', 'gerando'].includes(peca.status)
+  // nova versão pedida: o roteiro antigo ainda está salvo até o Claude escrever o novo
+  const escrevendo = andamento && (!roteiro || !r || r.status === 'pronto' || r.status === 'erro')
+
+  const acao = async (url: string, corpo?: unknown) => {
+    setOcupado(true); setMsg('')
+    try { const x = await api<{ link?: string }>(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); if (x?.link) setMsg(`Publicado: ${x.link}`); aoMudar() }
+    catch (e: any) { setMsg(e.message) }
+    finally { setOcupado(false) }
+  }
+  const publicar = (rede: 'instagram' | 'facebook') =>
+    confirm(rede === 'instagram' ? 'Publicar este vídeo como Reels no Instagram agora, com a legenda aprovada?' : 'Publicar este vídeo na Página do Facebook agora, com a legenda aprovada?') &&
+    acao(`/api/pecas/${peca.id}/publicar-video`, { rede })
+
+  const titulo = c?.modo === 'clone' ? 'Vídeo de opinião com o clone' : c?.modo === 'narrado' ? 'Vídeo narrado' : 'Vídeo'
+
+  return (
+    <div className="cartao peca">
+      <div className="peca-topo">
+        <div className="titulo">
+          <h2>{titulo}</h2>
+          <span className={`chip ${peca.status}`}>{NOME_STATUS[peca.status] ?? peca.status}</span>
+          {peca.versao > 1 && <span className="versao">versão {peca.versao}</span>}
+        </div>
+        {!andamento && roteiro && (
+          <div className="acoes">
+            {pronto && <a className="btn pequeno" href={`/api/pecas/${peca.id}/video?baixar=1`}>Baixar MP4</a>}
+            {peca.status !== 'aprovada' && peca.status !== 'publicada' && <>
+              <button className="btn pequeno" disabled={ocupado} title="Monta de novo com o mesmo roteiro (ex.: depois de trocar o clone)" onClick={() => acao(`/api/pecas/${peca.id}/remontar`)}>Montar de novo</button>
+              <button className="btn pequeno" disabled={ocupado} onClick={() => setPainel((v) => (v === 'refazer' ? null : 'refazer'))}>Refazer</button>
+              <button className="btn pequeno" disabled={ocupado} onClick={() => setPainel((v) => (v === 'ajuste' ? null : 'ajuste'))}>Pedir ajuste</button>
+            </>}
+            {podeAprovar && (peca.status === 'aprovada'
+              ? <button className="btn pequeno" disabled={ocupado} onClick={() => acao(`/api/pecas/${peca.id}/desaprovar`)}>Reabrir</button>
+              : peca.status !== 'publicada' && <button className="btn pequeno ok" disabled={ocupado || peca.status !== 'pronta'} onClick={() => acao(`/api/pecas/${peca.id}/aprovar`)}>Aprovar</button>)}
+          </div>
+        )}
+      </div>
+
+      {escrevendo && <div className="carregando">{peca.versao === 1 ? 'Escrevendo o roteiro e o plano de cenas…' : `Refazendo o roteiro${peca.pedidoAjuste ? `: “${peca.pedidoAjuste}”` : '…'}`}</div>}
+      {!roteiro && peca.status === 'erro' && <div className="erro-msg">{peca.erro} <button className="btn pequeno" onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido: 'Tente de novo.' })}>Tentar de novo</button></div>}
+
+      {roteiro && !escrevendo && (
+        <div className="video-peca">
+          <div>
+            {pronto
+              ? <video key={r!.video} src={r!.video} poster={r!.capa} controls playsInline preload="metadata" />
+              : <div className="video-vazio">
+                  <div>
+                    {r?.status === 'erro' ? <span className="erro-msg">{r.erro ?? peca.erro}</span> : <>{r?.etapa ?? 'Na fila da montagem'}…</>}
+                    {r?.progresso != null && r.status !== 'erro' && <div className="barra"><i style={{ width: `${Math.round((r.progresso ?? 0) * 100)}%` }} /></div>}
+                  </div>
+                </div>}
+            {pronto && <p className="sub" style={{ fontSize: 13, marginTop: 8 }}>{r!.duracao} s · 1080x1920 · legenda palavra por palavra</p>}
+            {pronto && podeAprovar && (peca.status === 'aprovada' || peca.status === 'publicada') && (
+              <div className="acoes" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+                <button className="btn primario pequeno" disabled={ocupado || !legendaAprovada} title={legendaAprovada ? '' : 'Aprove a legenda do Instagram antes'} onClick={() => publicar('instagram')}>Publicar Reels no Instagram</button>
+                <button className="btn pequeno" disabled={ocupado || !legendaAprovada} onClick={() => publicar('facebook')}>Publicar no Facebook</button>
+              </div>
+            )}
+            {msg && <p className="sub" style={{ fontSize: 13, marginTop: 8, wordBreak: 'break-all' }}>{msg}</p>}
+          </div>
+          <div>
+            <div className="rotulo">Fala ({roteiro.fala.split(/\s+/).length} palavras)</div>
+            <p className="roteiro-fala">{roteiro.fala}</p>
+            <div className="rotulo" style={{ marginTop: 16 }}>Cenas</div>
+            <ul className="cenas-video">
+              {roteiro.cenas.map((s: any, i: number) => (
+                <li key={i}><b>{NOME_CENA[s.tipo] ?? s.tipo}</b><span>“{s.inicio}”{s.linhas?.length ? ` · ${s.linhas.map((l: any) => l.texto).join(' / ')}` : ''}{s.numero ? ` · ${s.numero}` : ''}</span></li>
+              ))}
+            </ul>
+            {!!r?.avisos?.length && <ul className="avisos-video">{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul>}
+          </div>
+        </div>
+      )}
+
+      {painel && (
+        <div className="ajuste">
+          <p className="sub" style={{ fontSize: 13 }}>{painel === 'refazer' ? 'O roteiro atual é descartado e o Claude escreve outro do zero; o vídeo é montado de novo (usa créditos do HeyGen).' : 'O Claude ajusta o roteiro e as cenas e o vídeo é montado de novo (usa créditos do HeyGen).'}</p>
+          <CampoTexto rows={3} autoFocus valor={pedido} aoMudar={setPedido} placeholder="Ex.: gancho mais forte, cite o número do processo que está na matéria, menos telas cheias." />
+          <div className="acoes">
+            {painel === 'ajuste'
+              ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => confirm('Descartar o roteiro atual e refazer o vídeo do zero?') && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
+            <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

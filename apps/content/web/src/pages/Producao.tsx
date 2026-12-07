@@ -6,6 +6,7 @@ import { CampoTexto } from '../components/Microfone'
 import AnexosProducao from '../components/Anexos'
 import InsightsPeca from '../components/Insights'
 import Publicacao from '../components/Publicacao'
+import CartaoVideo from '../components/Video'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
@@ -18,11 +19,13 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
 
   // Atualiza a cada 2 s enquanto alguma peça está sendo gerada.
   const gerando = !p || (p.status !== 'agendada' && !p.estrategia) || p.pecas.some((x) => EM_ANDAMENTO.includes(x.status))
+  // a montagem do vídeo leva minutos: consulta a cada 5 s
+  const soVideo = !!p && p.pecas.every((x) => x.tipo === 'video' || !EM_ANDAMENTO.includes(x.status))
   useEffect(() => {
     if (!gerando) return
-    const t = setInterval(carregar, 2000)
+    const t = setInterval(carregar, soVideo ? 5000 : 2000)
     return () => clearInterval(t)
-  }, [gerando, carregar])
+  }, [gerando, soVideo, carregar])
 
   if (!p) return null
   if (contaId && p.empresa && p.empresa.id !== contaId)
@@ -98,7 +101,11 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
         </div>
       )}
 
-      {video && (
+      {video && video.status !== 'aguardando_video' && (
+        <CartaoVideo peca={video} podeAprovar={podeAprovar} aoMudar={carregar}
+          legendaAprovada={!legendas.find((l) => l.rede === 'instagram') || ['aprovada', 'publicada'].includes(legendas.find((l) => l.rede === 'instagram')!.status)} />
+      )}
+      {video && video.status === 'aguardando_video' && (
         <div className="cartao peca">
           <div className="peca-topo"><div className="titulo"><h2>Vídeo</h2><span className={`chip ${video.status}`}>{NOME_STATUS[video.status]}</span></div></div>
           <div className="carregando">O envio do vídeo bruto e a edição com o Motion Fino entram na fase 4.</div>

@@ -1,0 +1,47 @@
+/* Vídeo de opinião (clone no canto) e vídeo narrado (print da notícia fixado). Complementa o viti.css. */
+
+/* fundo da página: o render tira quadros opacos */
+html, body { background: var(--dark); }
+.fundo { position: absolute; inset: 0; overflow: hidden; background: var(--dark); }
+.fundo .grid { position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,.10) 2px, transparent 2.5px); background-size: 54px 54px; }
+
+/* janela com câmera interna sobre uma imagem (print da matéria ou foto enviada) */
+.janela { position: absolute; overflow: hidden; background: #fff; }
+.janela .jn-kb { position: absolute; inset: 0; transform-origin: 50% 0; }
+.janela .jn-cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.janela .jn-cam img { display: block; }
+.janela .jn-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.janela .jn-capa { position: absolute; inset: 0; object-fit: cover; width: 100%; height: 100%; }
+
+/* clone: o fato ocupa a tela inteira, levemente escurecido para a legenda ler */
+.modo-clone .janela.cheia { left: 0; top: 0; width: var(--W); height: var(--H); background: var(--dark); }
+.modo-clone .escurecer { position: absolute; inset: 0; background: rgb(20, 24, 36); opacity: .42; }
+
+/* narrado: o print fica fixado no topo, como um cartão */
+.modo-narrado .janela.cartao { left: 80px; top: 356px; width: 920px; height: 600px; border-radius: 18px; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08); }
+.credito { position: absolute; font-weight: 700; font-size: 30px; letter-spacing: .04em; color: rgba(245, 243, 239, .86); text-transform: uppercase; white-space: nowrap; }
+.credito b { color: var(--red); font-weight: 900; margin-right: 10px; }
+.modo-narrado .credito { left: 84px; top: 972px; }
+.modo-clone .credito { left: var(--safe-left); top: 1390px; background: rgba(20, 24, 36, .8); padding: 8px 16px; font-size: 26px; }
+
+/* cartão da manchete: usado quando não há print da matéria */
+.manchete-card { position: absolute; inset: 0; background: var(--light); color: var(--ink); display: flex; flex-direction: column; justify-content: center; gap: 22px; padding: 56px 60px; }
+.manchete-card .mc-veic { font-weight: 900; font-size: 34px; letter-spacing: .16em; text-transform: uppercase; color: var(--red); display: flex; align-items: center; gap: 18px; }
+.manchete-card .mc-veic::after { content: ""; flex: 1; height: 3px; background: currentColor; opacity: .35; }
+.manchete-card .mc-tit { font-weight: 900; font-size: 64px; line-height: 1.02; text-transform: none; }
+.manchete-card .mc-data { font-weight: 700; font-size: 28px; letter-spacing: .06em; text-transform: uppercase; opacity: .6; }
+.modo-clone .janela.cheia .manchete-card { padding: 0 90px 0; justify-content: flex-start; padding-top: 520px; }
+.modo-clone .janela.cheia .manchete-card .mc-tit { font-size: 84px; }
+
+/* no modo clone, o fundo é o fato (claro e cheio de detalhe): legenda e peças ganham placa escura */
+.modo-clone .cap { background: rgba(20, 24, 36, .78); padding: 6px 12px; gap: 8px; }
+.modo-clone .lower .hl .mk-in, .modo-clone .cta .hl .mk-in { background: rgba(20, 24, 36, .84); padding: 4px 22px 10px; }
+.modo-clone .list .li { background: rgba(20, 24, 36, .84); padding: 8px 20px; align-self: flex-start; }
+.modo-clone .bars { background: rgba(20, 24, 36, .84); padding: 26px 30px; }
+
+/* número grande com contador */
+.hl .cnt { font-variant-numeric: tabular-nums; }
+
+/* tela final */
+.fim-nome { font-weight: 900; font-size: 92px; text-transform: uppercase; line-height: .95; opacity: 0; }
+.fim-logo { max-width: 760px; max-height: 220px; width: auto; height: auto; display: block; }

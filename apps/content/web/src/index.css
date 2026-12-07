@@ -386,3 +386,29 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .pub-motivo { font-size: 12px; color: var(--texto-3); margin-top: -8px; }
 @keyframes varre { 0% { transform-origin: left; transform: scaleX(0); } 50% { transform-origin: left; transform: scaleX(1); } 50.1% { transform-origin: right; } 100% { transform-origin: right; transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .pub-rede, .pub-rede::before, .btn-pub::after, .btn-pub i { transition: none; animation: none; } }
+
+/* Vídeo: escolha do modo na nova produção */
+.modos-video { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.modo-video { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--linha); border-radius: 10px; background: var(--fundo-2); cursor: pointer; }
+.modo-video input { position: absolute; opacity: 0; pointer-events: none; }
+.modo-video small { color: var(--texto-2); font-size: 13px; line-height: 1.45; }
+.modo-video.ativo { border-color: var(--vermelho); box-shadow: inset 3px 0 0 var(--vermelho); }
+.fonte-extra { display: flex; flex-wrap: wrap; gap: 16px; }
+.fonte-extra .campo { flex: 1; min-width: 160px; }
+
+/* Vídeo montado na produção */
+.video-peca { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 28px; align-items: start; }
+.video-peca video, .video-peca .video-vazio { width: 100%; aspect-ratio: 9 / 16; border-radius: 12px; background: #000; border: 1px solid var(--linha); }
+.video-peca .video-vazio { display: grid; place-items: center; text-align: center; padding: 24px; color: var(--texto-3); font-size: 14px; }
+.video-peca .barra { height: 3px; background: var(--linha); border-radius: 2px; overflow: hidden; margin-top: 12px; }
+.video-peca .barra i { display: block; height: 100%; background: var(--vermelho); transition: width .4s; }
+.roteiro-fala { white-space: pre-wrap; font-size: 15px; line-height: 1.65; color: var(--texto); }
+.cenas-video { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cenas-video li { display: grid; grid-template-columns: 120px 1fr; gap: 10px; font-size: 13px; color: var(--texto-2); padding: 6px 0; border-top: 1px solid var(--linha); }
+.cenas-video li b { color: var(--texto); font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
+.avisos-video { font-size: 13px; color: var(--aviso); margin: 8px 0 0; padding-left: 18px; }
+.heygen-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.heygen-avatar { border: 1px solid var(--linha); border-radius: 10px; padding: 8px; background: var(--fundo-2); cursor: pointer; text-align: left; display: grid; gap: 6px; font-size: 13px; }
+.heygen-avatar img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; background: #000; }
+.heygen-avatar.ativo { border-color: var(--vermelho); box-shadow: 0 0 0 1px var(--vermelho); }
+@media (max-width: 760px) { .video-peca { grid-template-columns: 1fr; } }
