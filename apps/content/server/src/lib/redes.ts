@@ -28,7 +28,8 @@ export const PROVEDORES = {
     id: () => process.env.LINKEDIN_CLIENT_ID, segredo: () => process.env.LINKEDIN_CLIENT_SECRET,
     autorizar: () => "https://www.linkedin.com/oauth/v2/authorization",
     token: () => "https://www.linkedin.com/oauth/v2/accessToken",
-    escopos: ["openid", "profile", "w_member_social", "w_organization_social", "r_organization_social"],
+    // Community Management API (não convive com o OpenID no mesmo app): só escopos de Página.
+    escopos: ["w_organization_social", "r_organization_social", "rw_organization_admin"],
     separador: " ", chaveId: "client_id",
   },
   google: {
@@ -83,9 +84,12 @@ export async function dadosDaConta(p: Provedor, token: string): Promise<Record<s
       return { paginas: (d.data ?? []).map((x) => ({ id: x.id, nome: x.name, instagram: x.instagram_business_account?.username ?? null })) };
     }
     if (p === "linkedin") {
-      const r = await fetch("https://api.linkedin.com/v2/userinfo", { headers: { Authorization: `Bearer ${token}` } });
-      const d = (await r.json()) as { name?: string };
-      return { conta: d.name ?? null };
+      // Páginas que a pessoa administra (o post sai como a Página, urn:li:organization:<id>).
+      const h = { Authorization: `Bearer ${token}`, "LinkedIn-Version": process.env.LINKEDIN_VERSION ?? "202511", "X-Restli-Protocol-Version": "2.0.0" };
+      const r = await fetch("https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED", { headers: h });
+      const d = (await r.json()) as { elements?: { organization: string }[] };
+      const orgs = (d.elements ?? []).map((x) => x.organization);
+      return { organizacoes: orgs, conta: orgs.length ? `${orgs.length} Página(s) da empresa` : null };
     }
     if (p === "google") {
       const r = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { Authorization: `Bearer ${token}` } });
