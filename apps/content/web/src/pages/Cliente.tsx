@@ -8,12 +8,13 @@ import Marca from '../components/Marca'
 import ConfigIA from '../components/ConfigIA'
 import ConfigClone from '../components/Clone'
 import Redes from '../components/Redes'
+import PadraoCarrossel from '../components/PadraoCarrossel'
 
 const PASSOS = [
   { n: 1, nome: 'Dados e aprovação', dica: 'Site do cliente e como as peças são liberadas' },
   { n: 2, nome: 'Redes', dica: 'Marque os canais e conecte cada um sem sair daqui' },
   { n: 3, nome: 'Linha editorial', dica: 'Tom de voz, público, pilares e CTA de sempre' },
-  { n: 4, nome: 'Identidade da marca', dica: 'Documentos, logo, fotos e referências para a IA aprender' },
+  { n: 4, nome: 'Identidade da marca', dica: 'Padrão de carrossel, documentos, logo, fotos e referências para a IA aprender' },
   { n: 5, nome: 'Inteligência artificial', dica: 'Qual modelo do Claude cuida de cada etapa' },
   { n: 6, nome: 'Usuários', dica: 'Quem do cliente acessa a plataforma' },
 ]
@@ -66,7 +67,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       <label className="campo">Hashtags da marca (sem #, separadas por espaço)<input type="text" value={(l.hashtags ?? []).join(' ')} onChange={(x) => setL('hashtags', x.target.value.split(/\s+/).filter(Boolean))} /></label>
       <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(4)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
-    4: <><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
+    4: <><PadraoCarrossel e={e} aoSalvar={async (linha) => { await api(`/api/empresas/${id}`, { metodo: 'PATCH', corpo: { linhaEditorial: linha } }); setE({ ...e, linhaEditorial: linha as any }) }} /><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
     5: <><ConfigIA empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
     6: <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />,
   }

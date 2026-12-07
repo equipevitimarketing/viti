@@ -48,6 +48,14 @@ const Linha = z.object({
   evitar: z.string().default(""),
   hashtags: z.array(z.string()).default([]),
   corPrincipal: z.string().default("#E8112B"),
+  // Padrão de carrossel aprovado do cliente e o cabeçalho de perfil usado no modelo "estilo tweet".
+  carrossel: z.object({
+    modelo: z.enum(["editorial", "tweet", "escuro"]).default("tweet"),
+    nome: z.string().trim().max(80).default(""),
+    arroba: z.string().trim().max(60).default(""),
+    verificado: z.boolean().default(false),
+    fotoPerfil: z.string().trim().max(60).default(""),
+  }),
 }).partial();
 
 const slugify = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");

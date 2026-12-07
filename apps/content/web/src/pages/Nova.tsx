@@ -10,7 +10,7 @@ type Formatos = Record<string, { nome: string; formatos: Record<string, string>;
 const PERGUNTAS = [
   { campo: 'tema', titulo: 'Sobre o que vamos falar?', dica: 'Tema e ângulo. Ex.: IA para escalar vendas de distribuidora de autopeças sem contratar mais vendedores.' },
   { campo: 'publico', titulo: 'Para quem?', dica: 'Nicho e decisor. Ex.: dono ou diretor comercial de distribuidora de autopeças.' },
-  { campo: 'cta', titulo: 'O que a pessoa deve fazer no fim?', dica: 'Ex.: preencher o formulário do site, chamar no WhatsApp, ler o artigo pelo link da bio.' },
+  { campo: 'cta', titulo: 'Qual é a chamada final?', dica: 'O padrão é levar ao artigo publicado. Comentar uma palavra só entra se você escolher aqui.' },
   { campo: 'material', titulo: 'Que prova ou material temos?', dica: 'Dados do dashboard, case anonimizado, links de estudos, anotações. Só o que estiver aqui vira número nas peças.' },
 ] as const
 
@@ -106,8 +106,10 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
             <div>
               <label htmlFor={p.campo}>{p.titulo}</label>
               <div className="dica">{p.dica}</div>
-              <CampoTexto id={p.campo} rows={p.campo === 'material' ? 6 : 2} valor={r[p.campo]} required={p.campo !== 'material'}
-                aoMudar={(v) => setR((x) => ({ ...x, [p.campo]: v }))} aoUsarMic={() => setUsouAudio(true)} />
+              {p.campo === 'cta'
+                ? <Chamada temArtigo={(escolha.blog ?? []).includes('artigo')} aoMudar={(v) => setR((x) => ({ ...x, cta: v }))} />
+                : <CampoTexto id={p.campo} rows={p.campo === 'material' ? 6 : 2} valor={r[p.campo]} required={p.campo !== 'material'}
+                    aoMudar={(v) => setR((x) => ({ ...x, [p.campo]: v }))} aoUsarMic={() => setUsouAudio(true)} />}
             </div>
           </div>
         ))}
@@ -176,9 +178,52 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
       )}
 
       <div className="acoes">
-        <button className="btn primario" disabled={enviando || total === 0}>{enviando ? 'Enviando…' : quando === 'agendar' ? 'Agendar produção' : 'Gerar conteúdo'}</button>
+        <button className="btn primario" disabled={enviando || total === 0 || !r.cta.trim()} title={!r.cta.trim() ? 'Escolha a chamada final' : undefined}>{enviando ? 'Enviando…' : quando === 'agendar' ? 'Agendar produção' : 'Gerar conteúdo'}</button>
         {erro && <span className="erro-msg">{erro}</span>}
       </div>
     </form>
+  )
+}
+
+// Chamada final. Com artigo na produção, o padrão é levar a ele; sem artigo, o cliente escolhe.
+const CHAMADAS = [
+  { id: 'artigo', nome: 'Ler o artigo' },
+  { id: 'palavra', nome: 'Comentar uma palavra' },
+  { id: 'link', nome: 'Acessar um link' },
+  { id: 'seguir', nome: 'Seguir o perfil' },
+  { id: 'livre', nome: 'Texto livre' },
+] as const
+function Chamada({ temArtigo, aoMudar }: { temArtigo: boolean; aoMudar: (texto: string) => void }) {
+  const [tipo, setTipo] = useState<string>(temArtigo ? 'artigo' : '')
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  useEffect(() => { if (!temArtigo && tipo === 'artigo') setTipo(''); if (temArtigo && !tipo) setTipo('artigo') }, [temArtigo])
+  useEffect(() => {
+    aoMudar(
+      tipo === 'artigo' ? 'Levar ao artigo publicado: convidar a ler na íntegra pelo link.'
+      : tipo === 'palavra' ? (a.trim() ? `Comentar a palavra "${a.trim().toUpperCase()}"${b.trim() ? ` para receber ${b.trim()}` : ''}.` : '')
+      : tipo === 'link' ? (a.trim() ? `Acessar o link ${a.trim()}${b.trim() ? ` (${b.trim()})` : ''}.` : '')
+      : tipo === 'seguir' ? 'Seguir o perfil para receber os próximos conteúdos.'
+      : tipo === 'livre' ? a.trim() : '')
+  }, [tipo, a, b])
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      <div className="escolha-chips">
+        {CHAMADAS.map((c) => (
+          <button type="button" key={c.id} disabled={c.id === 'artigo' && !temArtigo} title={c.id === 'artigo' && !temArtigo ? 'Marque o artigo no Blog para usar esta chamada' : undefined}
+            className={`chip-slide${tipo === c.id ? ' on' : ''}`} onClick={() => { setTipo(c.id); setA(''); setB('') }}>{c.nome}{c.id === 'artigo' && temArtigo ? ' (padrão)' : ''}</button>
+        ))}
+      </div>
+      {tipo === 'palavra' && <div className="grade-2">
+        <input type="text" required value={a} onChange={(e) => setA(e.target.value)} placeholder="Palavra. Ex.: GUIA" />
+        <input type="text" value={b} onChange={(e) => setB(e.target.value)} placeholder="O que a pessoa recebe. Ex.: o checklist no direct" />
+      </div>}
+      {tipo === 'link' && <div className="grade-2">
+        <input type="text" required value={a} onChange={(e) => setA(e.target.value)} placeholder="https://" />
+        <input type="text" value={b} onChange={(e) => setB(e.target.value)} placeholder="O que tem no link. Ex.: agendar consulta" />
+      </div>}
+      {tipo === 'livre' && <input type="text" required value={a} onChange={(e) => setA(e.target.value)} placeholder="Ex.: chamar no WhatsApp para uma análise gratuita" />}
+      {!tipo && <div className="dica" style={{ color: 'var(--vermelho-claro)' }}>Esta produção não tem artigo. Escolha a chamada final.</div>}
+    </div>
   )
 }

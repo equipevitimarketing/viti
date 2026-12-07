@@ -23,7 +23,7 @@ export type Producao = {
   id: string; titulo: string; tema: string; publico: string; cta: string; material: string;
   formatos: Record<string, string[]>; estrategia: any; status: string; criadoEm: string; pecas: Peca[];
   agendadaPara: string | null; empresa?: { id: string; nome: string; aprovacao: string }; podeAprovar?: boolean;
-  marca?: { cor: string | null; logo: string | null };
+  marca?: { cor: string | null; logo: string | null; perfil?: { modelo?: string; nome: string; arroba: string; verificado: boolean; foto: string | null } };
 };
 
 export const NOME_REDE: Record<string, string> = {

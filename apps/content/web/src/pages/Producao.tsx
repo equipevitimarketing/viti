@@ -88,7 +88,7 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
       </CartaoPeca>}
 
       {carrossel && <CartaoPeca peca={carrossel} titulo="Carrossel" aoMudar={carregar} podeAprovar={podeAprovar}>
-        {(c) => <div className="slides">{c.slides.map((s: any, i: number) => <Slide key={i} s={s} i={i} total={c.slides.length} marca={p.marca} />)}</div>}
+        {(c) => <div className="slides">{c.slides.map((s: any, i: number) => <Slide key={i} s={s} i={i} total={c.slides.length} marca={p.marca} modelo={c.modelo} />)}</div>}
       </CartaoPeca>}
 
       {legendas.length > 0 && (
@@ -124,10 +124,16 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
   const [painel, setPainel] = useState<'ajuste' | 'refazer' | null>(null)
   const [pedido, setPedido] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  // Carrossel: slides escolhidos para mudar (vazio = peça inteira).
+  const [escolhidos, setEscolhidos] = useState<number[]>([])
+  const totalSlides: number = peca.tipo === 'carrossel' ? peca.conteudo?.slides?.length ?? 0 : 0
+  const parcial = escolhidos.length > 0 && escolhidos.length < totalSlides
+  const alvo = parcial ? (escolhidos.length === 1 ? `o slide ${escolhidos[0]}` : `os slides ${escolhidos.slice(0, -1).join(', ')} e ${escolhidos[escolhidos.length - 1]}`) : 'a peça inteira'
+  const marcar = (n: number) => setEscolhidos((l) => (l.includes(n) ? l.filter((x) => x !== n) : [...l, n].sort((a, b) => a - b)))
 
   const acao = async (url: string, corpo?: unknown) => {
     setOcupado(true)
-    try { await api(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); aoMudar() } finally { setOcupado(false) }
+    try { await api(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); setEscolhidos([]); aoMudar() } finally { setOcupado(false) }
   }
 
   const pronta = peca.status === 'pronta'
@@ -162,14 +168,26 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
 
       {painel && (
         <div className="ajuste">
-          {painel === 'refazer' && <p className="sub" style={{ fontSize: 13 }}>A versão atual é descartada e a IA cria outra peça do zero. Escreva o que a nova precisa ter, ou deixe vazio para uma versão totalmente diferente.</p>}
+          {totalSlides > 1 && (
+            <div className="escolha-slides">
+              <div className="rotulo">Onde aplicar</div>
+              <div className="escolha-chips">
+                <button type="button" className={`chip-slide todos${!parcial ? ' on' : ''}`} onClick={() => setEscolhidos([])}>Carrossel inteiro</button>
+                {Array.from({ length: totalSlides }, (_, k) => k + 1).map((n) => (
+                  <button type="button" key={n} className={`chip-slide${escolhidos.includes(n) ? ' on' : ''}`} onClick={() => marcar(n)}>Slide {n}</button>
+                ))}
+              </div>
+              <p className="sub" style={{ fontSize: 13, margin: 0 }}>{parcial ? `Só ${alvo} muda${escolhidos.length > 1 ? 'm' : ''}. Os outros slides ficam exatamente como estão.` : 'Escolha um ou mais slides para mudar só eles, ou deixe no carrossel inteiro.'}</p>
+            </div>
+          )}
+          {painel === 'refazer' && <p className="sub" style={{ fontSize: 13 }}>{parcial ? `${alvo.charAt(0).toUpperCase() + alvo.slice(1)} é recriado do zero.` : 'A versão atual é descartada e a IA cria outra peça do zero.'} Escreva o que a nova precisa ter, ou deixe vazio para uma versão totalmente diferente.</p>}
           <CampoTexto rows={3} autoFocus valor={pedido} aoMudar={setPedido}
             placeholder={painel === 'refazer' ? 'Ex.: abra com uma história de cliente, use fundo claro e 2 fotos da equipe, menos texto por slide.' : 'O que mudar? Ex.: tire o espaço vazio dos slides 2 e 6, deixe o gancho mais direto.'} />
           <InsightsPeca pecaId={peca.id} />
           <div className="acoes">
             {painel === 'ajuste'
-              ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
-              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => confirm(`${titulo}: deseja descartar a versão atual e refazer a peça do zero? A versão atual não poderá ser recuperada.`) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
+              ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Ajustar ${alvo}` : 'Gerar nova versão'}</button>
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => confirm(parcial ? `${titulo}: deseja refazer ${alvo} do zero? Os outros slides continuam iguais.` : `${titulo}: deseja descartar a versão atual e refazer a peça do zero? A versão atual não poderá ser recuperada.`) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Refazer ${alvo}` : 'Refazer do zero'}</button>}
             <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>

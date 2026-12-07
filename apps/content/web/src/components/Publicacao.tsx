@@ -31,7 +31,7 @@ export default function Publicacao({ producao, carrossel, legenda, aprovadas, to
     setMsg('')
     try {
       setOcupado(`${r.rede}:Preparando as imagens…`)
-      const jpgs = await slidesEmJpeg(carrossel.conteudo.slides, producao.marca)
+      const jpgs = await slidesEmJpeg(carrossel.conteudo.slides, producao.marca, carrossel.conteudo.modelo)
       setOcupado(`${r.rede}:Publicando no ${NOME[r.rede]}…`)
       const fd = new FormData()
       fd.append('rede', r.rede)

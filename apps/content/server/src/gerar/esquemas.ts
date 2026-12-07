@@ -33,9 +33,11 @@ export const Slide = z.object({
   alinhamento: z.enum(["topo", "centro", "base"]).describe("Onde o bloco de texto fica na altura do slide"),
   tamanhoTitulo: z.enum(["padrao", "grande"]),
   fundo: z.enum(["escuro", "vinho", "claro"]).describe("Cor de fundo do slide"),
+  realce: z.string().describe("Trecho exato do título que sai na cor de destaque (1 a 3 palavras); vazio se não houver"),
+  prova: z.string().describe("Linha curta de prova ou autoridade (ex. 'aqui: 15 s de fala em 0,6 s' ou 'LIVRO: Hábitos Atômicos, James Clear'); vazio se não houver"),
 });
 export const Carrossel = z.object({
-  slides: z.array(Slide).describe("Exatamente 7 slides: capa, 5 de conteúdo, cta"),
+  slides: z.array(Slide).describe("Slides na ordem da história; a quantidade segue o modelo pedido"),
 });
 export type Carrossel = z.infer<typeof Carrossel>;
 

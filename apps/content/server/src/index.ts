@@ -740,8 +740,8 @@ app.post("/api/pecas/:id/desaprovar", { preHandler: exigeLogin }, async (req, re
 });
 
 // Pedido de ajuste ou "refazer do zero": guarda o histórico e põe a peça de volta na fila.
-async function novaVersao(pecaId: string, versao: number, historico: unknown, pedido: string, modo: Ajuste["modo"]) {
-  const ajustes = [...((historico as Ajuste[] | null) ?? []), { versao: versao + 1, pedido, modo, em: new Date().toISOString() }];
+async function novaVersao(pecaId: string, versao: number, historico: unknown, pedido: string, modo: Ajuste["modo"], slides?: number[]) {
+  const ajustes = [...((historico as Ajuste[] | null) ?? []), { versao: versao + 1, pedido, modo, em: new Date().toISOString(), ...(slides?.length ? { slides } : {}) }];
   const nova = await db.peca.update({
     where: { id: pecaId },
     data: { status: "na_fila", pedidoAjuste: pedido || null, versao: versao + 1, refazer: modo === "refazer", ajustes },
@@ -751,12 +751,21 @@ async function novaVersao(pecaId: string, versao: number, historico: unknown, pe
   return nova;
 }
 
+// Slides escolhidos no carrossel (1 em diante). Todos ou nenhum = peça inteira.
+const SlidesEscolhidos = z.array(z.number().int().min(1).max(20)).max(20).optional();
+function slidesValidos(peca: { tipo: string; conteudo: unknown }, slides?: number[]) {
+  const total = (peca.conteudo as { slides?: unknown[] } | null)?.slides?.length ?? 0;
+  if (peca.tipo !== "carrossel" || !slides?.length || !total) return undefined;
+  const ok = [...new Set(slides)].filter((n) => n <= total).sort((a, b) => a - b);
+  return ok.length && ok.length < total ? ok : undefined;
+}
+
 app.post("/api/pecas/:id/ajuste", { preHandler: exigeLogin }, async (req, rep) => {
   const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
   if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
   if (peca.status === "aprovada" || peca.status === "publicada") return rep.code(409).send({ erro: "Reabra a peça antes de pedir ajuste" });
-  const { pedido } = z.object({ pedido: z.string().trim().min(3) }).parse(req.body);
-  return novaVersao(peca.id, peca.versao, peca.ajustes, pedido, "ajuste");
+  const { pedido, slides } = z.object({ pedido: z.string().trim().min(3), slides: SlidesEscolhidos }).parse(req.body);
+  return novaVersao(peca.id, peca.versao, peca.ajustes, pedido, "ajuste", slidesValidos(peca, slides));
 });
 
 // Descarta a peça atual e gera outra do zero, seguindo os comandos (opcionais).
@@ -766,8 +775,8 @@ app.post("/api/pecas/:id/refazer", { preHandler: exigeLogin }, async (req, rep) 
   if (peca.status === "publicada") return rep.code(409).send({ erro: "Peça já publicada" });
   if (peca.status === "aprovada" && !podeAprovar(req.user, peca.producao.empresaId))
     return rep.code(403).send({ erro: "Só quem aprova pode refazer uma peça aprovada" });
-  const { comandos } = z.object({ comandos: z.string().trim().default("") }).parse(req.body ?? {});
-  return novaVersao(peca.id, peca.versao, peca.ajustes, comandos, "refazer");
+  const { comandos, slides } = z.object({ comandos: z.string().trim().default(""), slides: SlidesEscolhidos }).parse(req.body ?? {});
+  return novaVersao(peca.id, peca.versao, peca.ajustes, comandos, "refazer", slidesValidos(peca, slides));
 });
 
 // --- Identidade da marca do cliente ---
@@ -776,13 +785,21 @@ const podeEditarMarca = (s: Sessao, empresaId: string) =>
   ehEquipe(s) || (s.papel === "cliente" && s.papelEmpresa === "dono" && s.empresaId === empresaId);
 
 async function marcaVisual(empresaId: string) {
-  const [guia, logo] = await Promise.all([
+  const [guia, logo, empresa] = await Promise.all([
     db.guiaMarca.findUnique({ where: { empresaId } }),
     db.materialMarca.findFirst({ where: { empresaId, papel: "logo" }, orderBy: { criadoEm: "desc" } }),
+    coreDb.empresa.findUnique({ where: { id: empresaId }, select: { nome: true, linhaEditorial: true } }),
   ]);
   const g = guia?.status === "pronto" ? (guia.guia as GuiaMarca) : null;
   const cor = g && /^#[0-9a-f]{6}$/i.test(g.corDestaque) ? g.corDestaque : null;
-  return { cor, logo: logo ? `/api/marca/materiais/${logo.id}/arquivo` : null };
+  const logoUrl = logo ? `/api/marca/materiais/${logo.id}/arquivo` : null;
+  // Cabeçalho de perfil do modelo "estilo tweet": nome, @, selo e foto escolhida no banco do cliente.
+  const c = (empresa?.linhaEditorial as { carrossel?: { modelo?: string; nome?: string; arroba?: string; verificado?: boolean; fotoPerfil?: string } } | null)?.carrossel;
+  const perfil = {
+    modelo: c?.modelo ?? "tweet", nome: c?.nome || empresa?.nome || "", arroba: (c?.arroba ?? "").replace(/^@/, ""), verificado: !!c?.verificado,
+    foto: c?.fotoPerfil ? `/api/marca/materiais/${c.fotoPerfil}/arquivo` : logoUrl,
+  };
+  return { cor, logo: logoUrl, perfil };
 }
 
 const TIPOS_ACEITOS: Record<string, string> = {

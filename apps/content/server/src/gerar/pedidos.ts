@@ -8,11 +8,12 @@ const VOZ_VITI = readFileSync(path.join(aqui, "../prompts/voz-vitimarketing.md")
 
 type Respostas = { tema: string; publico: string; cta: string; material: string };
 export type FotoMarca = { id: string; nome: string };
-export type Ajuste = { versao: number; pedido: string; modo: "ajuste" | "refazer"; em: string };
+// slides: números (1 em diante) dos slides do carrossel que podem mudar; ausente = peça inteira.
+export type Ajuste = { versao: number; pedido: string; modo: "ajuste" | "refazer"; em: string; slides?: number[] };
 export type Cliente = {
   nome: string; slug: string; site: string | null;
   guia?: GuiaMarca | null; fotos?: FotoMarca[];
-  linhaEditorial: { tom?: string; publico?: string; pilares?: string[]; ctaPadrao?: string; evitar?: string; hashtags?: string[] } | null;
+  linhaEditorial: { tom?: string; publico?: string; pilares?: string[]; ctaPadrao?: string; evitar?: string; hashtags?: string[]; carrossel?: { modelo?: ModeloCarrossel; nome?: string; arroba?: string } } | null;
 };
 
 // Bloco do cliente: quem é, como fala e o que evitar.
@@ -79,6 +80,39 @@ Monte a estratégia de conteúdo desta produção.
 4. Prova e material disponível:
 ${r.material || "(nenhum material extra)"}`;
 
+export type ModeloCarrossel = "editorial" | "tweet" | "escuro";
+export const modeloCarrossel = (c: Cliente): ModeloCarrossel => c.linhaEditorial?.carrossel?.modelo ?? "tweet";
+
+// Regras que valem para os padrões aprovados (tweet e escuro): história, pouco texto e gente na capa.
+const BASE_STORY = `Regras do padrão aprovado:
+- Conte uma HISTÓRIA: gancho na capa, tese no slide 2, um item ou passo por slide (numerado), uma ressalva ou alerta perto do fim e a chamada final.
+- Pouco texto: título de até 8 palavras e no máximo 2 frases curtas por slide (até 28 palavras). Nada de parágrafo.
+- realce: 1 a 3 palavras do título que levam a cor de destaque (copie o trecho exato do título).
+- prova: uma linha curta que sustenta o slide (dado do material, fonte, livro, resultado). Nunca invente número.
+- FUNDO DO MIOLO: a maioria dos slides de conteúdo com fundo "claro" (branco) e 1 ou 2 slides de virada ou alerta com fundo "escuro", para quebrar o ritmo. Nunca dois escuros seguidos.
+- CAPA COM PESSOA, OBRIGATÓRIO: o slide 1 tem foto de uma pessoa (de preferência o dono do perfil) escolhida da lista de fotos. Se a lista não tiver nenhuma foto, use "nenhuma".`;
+
+const MODELOS: Record<ModeloCarrossel, (c: Cliente) => string> = {
+  editorial: () => `Escreva o CARROSSEL de 7 slides (capa, 5 de conteúdo e chamada final), com texto e visual de cada slide.
+No miolo, a maioria dos slides com fundo "claro" e 1 ou 2 com fundo "escuro" ou "vinho" para quebrar o ritmo.`,
+  tweet: (c) => `Escreva o CARROSSEL no modelo ESTILO TWEET, de 8 a 10 slides.
+Como o painel desenha: capa com a foto da pessoa ocupando o slide, cabeçalho de perfil (${c.linhaEditorial?.carrossel?.nome || c.nome}${c.linhaEditorial?.carrossel?.arroba ? `, @${c.linhaEditorial.carrossel.arroba.replace(/^@/, "")}` : ""}), eyebrow vira uma etiqueta vermelha curta (ex. "AGORA") e o texto da capa sai pequeno entre parênteses. Miolo com o mesmo cabeçalho (fundo branco, ou preto nos slides com fundo "escuro"), contador n/total, título em negrito com o realce na cor, 1 ou 2 frases, a linha de prova em negrito e, se houver foto, um cartão de prova com a imagem.
+Use layout "capa" no slide 1, "cta" no último e "afirmacao" ou "lista" no miolo. O campo alinhamento é ignorado neste modelo.
+Bom exemplo de ritmo: um item por slide com uma metáfora curta ("o ouvido", "a mão", "o olho").
+
+${BASE_STORY}`,
+  escuro: () => `Escreva o CARROSSEL no modelo ESCURO COM FOTO, de 8 a 10 slides.
+Como o painel desenha: capa com foto de pessoa e título em caixa alta embaixo, com reticências de curiosidade quando couber. Miolo (fundo branco nos slides "claro", preto nos "escuro") com o logo pequeno no topo, contador n/total, eyebrow com o número do item, título, 2 frases curtas (a dor e a virada), a prova em caixa alta (ex. "LIVRO: título, autor" ou a fonte do dado) e, se houver foto, uma foto cinematográfica com moldura branca.
+Use layout "capa" no slide 1, "cta" no último e "afirmacao" no miolo. O campo alinhamento é ignorado neste modelo.
+
+${BASE_STORY}`,
+};
+
+// Chamada final: segue o que o cliente escolheu. Comentar palavra só quando ele pediu.
+const regraChamada = (r: Respostas, url: string) => `Chamada final (último slide e fim da legenda): siga exatamente esta escolha do cliente: "${r.cta}".
+- Se a escolha for levar ao artigo, o último slide convida a ler na íntegra e a legenda traz ${url}.
+- Nunca peça para "comentar uma palavra" se o cliente não pediu isso na escolha acima.`;
+
 // Como o slide é desenhado: o que o Claude controla em cada slide, além do texto.
 const VISUAL_CARROSSEL = `Controles visuais de cada slide (o painel desenha o slide a partir deles, então mudanças de visual pedidas pelo cliente PRECISAM aparecer aqui):
 - layout: capa | afirmacao | lista | numero | comparacao | cta.
@@ -87,12 +121,31 @@ const VISUAL_CARROSSEL = `Controles visuais de cada slide (o painel desenha o sl
 - fundo: escuro | vinho | claro.
 - destaque: frase de impacto em bloco com barra de cor. Use para dar corpo a slides de afirmação.
 - foto: id da lista de fotos, ou "nenhuma". A foto ocupa o fundo do slide.
+- realce e prova: veja as regras do modelo; no modelo editorial podem ficar vazios.
 - texto: até 45 palavras. Slide de conteúdo não deve ficar com metade da altura vazia: equilibre título, texto, destaque ou itens.`;
+
+const listaSlides = (n: number[]) => (n.length === 1 ? `o slide ${n[0]}` : `os slides ${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}`);
 
 function blocoAjustes(anterior: unknown, ajustes: Ajuste[], refazer: boolean) {
   if (!ajustes.length) return "";
   const ultimo = ajustes[ajustes.length - 1];
-  const historico = ajustes.slice(0, -1).map((a) => `- v${a.versao} (${a.modo}): ${a.pedido}`).join("\n");
+  const historico = ajustes.slice(0, -1).map((a) => `- v${a.versao} (${a.modo}${a.slides?.length ? `, slides ${a.slides.join(", ")}` : ""}): ${a.pedido}`).join("\n");
+  // Só alguns slides: devolve o carrossel inteiro, mas o painel só aproveita os slides escolhidos.
+  if (ultimo.slides?.length) {
+    return `
+
+Versão atual do carrossel:
+${JSON.stringify(anterior, null, 2)}
+
+O CLIENTE ESCOLHEU MEXER SÓ EM ${listaSlides(ultimo.slides).toUpperCase()}.
+${refazer ? `Recrie ${listaSlides(ultimo.slides)} do zero, com outra abordagem de texto e visual.` : `Aplique o ajuste em ${listaSlides(ultimo.slides)}.`}${ultimo.pedido ? `
+Pedido do cliente (obrigatório): ${ultimo.pedido}` : ""}
+Regras:
+- Devolva o carrossel com o MESMO número de slides e na mesma ordem.
+- Todos os outros slides devem sair IDÊNTICOS à versão atual, campo por campo.
+- O slide alterado continua conversando com os vizinhos (mesma história, mesma numeração e eyebrow no padrão).
+- Pedido sobre aparência se resolve nos controles visuais do slide, não só no texto.`;
+  }
   if (refazer) {
     return `
 
@@ -126,8 +179,8 @@ export const pedidoPeca = (
 ) => {
   const alvo =
     tipo === "artigo" ? "Escreva o ARTIGO do blog do cliente."
-    : tipo === "carrossel" ? `Escreva o CARROSSEL de 7 slides, com texto e visual de cada slide.\n\n${VISUAL_CARROSSEL}`
-    : `Escreva a LEGENDA para ${rede?.toUpperCase()}.`;
+    : tipo === "carrossel" ? `${MODELOS[modeloCarrossel(c)](c)}\n\n${VISUAL_CARROSSEL}\n\n${regraChamada(r, urlArtigo(c, e.slug))}`
+    : `Escreva a LEGENDA para ${rede?.toUpperCase()}.\n\n${regraChamada(r, urlArtigo(c, e.slug))}`;
   return `${blocoCliente(c)}
 
 Respostas do cliente:

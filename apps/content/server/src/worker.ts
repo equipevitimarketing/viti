@@ -6,7 +6,7 @@ import { atualizarStatusProducao } from "./lib/status.js";
 import { conexao, filaGeracao, type TarefaGeracao } from "./lib/fila.js";
 import { gerarEstruturado, modoDemo } from "./gerar/claude.js";
 import { Artigo, Carrossel, Estrategia, GuiaMarca, Legenda, RoteiroVideo } from "./gerar/esquemas.js";
-import { PEDIDO_GUIA, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao } from "./gerar/pedidos.js";
+import { PEDIDO_GUIA, modeloCarrossel, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao, type ModeloCarrossel } from "./gerar/pedidos.js";
 import { filaVideo } from "./lib/fila.js";
 import { lerFonte } from "./video/lerFonte.js";
 import { IMAGENS } from "./lib/marca.js";
@@ -69,9 +69,24 @@ async function rodarPeca(pecaId: string) {
     const ajustes = (peca.ajustes as Ajuste[] | null) ?? [];
     const anexos = await anexosParaGeracao(p.id, p.instrucoes, peca.id);
     const comFotos = { ...cliente, fotos: [...(cliente.fotos ?? []), ...anexos.fotos] };
+    // Mexer só em alguns slides mantém o modelo com que o carrossel foi feito.
+    const parcial = !!ajustes[ajustes.length - 1]?.slides?.length;
+    if (peca.tipo === "carrossel" && parcial) {
+      const modelo = ((peca.conteudo as { modelo?: ModeloCarrossel } | null)?.modelo) ?? "editorial";
+      comFotos.linhaEditorial = { ...(comFotos.linhaEditorial ?? {}), carrossel: { ...(comFotos.linhaEditorial?.carrossel ?? {}), modelo } };
+    }
     const pedido = pedidoPeca(peca.tipo, peca.rede, comFotos, p, estrategia, peca.conteudo, ajustes, peca.refazer);
     const esquema = peca.tipo === "artigo" ? Artigo : peca.tipo === "carrossel" ? Carrossel : Legenda;
     conteudo = await gerarEstruturado(esquema, comAnexos(anexos.blocos, pedido), await modeloPara(p.empresaId, "texto"));
+    // O carrossel guarda o modelo com que foi feito, para o painel desenhar igual mesmo se o padrão do cliente mudar.
+    if (peca.tipo === "carrossel") conteudo = { ...(conteudo as object), modelo: modeloCarrossel(comFotos) };
+    // Ajuste só em alguns slides: os outros ficam exatamente como estavam, mesmo que a IA tenha mexido.
+    const escolhidos = ajustes[ajustes.length - 1]?.slides;
+    const antes = (peca.conteudo as Carrossel | null)?.slides;
+    if (peca.tipo === "carrossel" && escolhidos?.length && antes?.length) {
+      const novos = (conteudo as Carrossel).slides;
+      conteudo = { ...(conteudo as object), slides: antes.map((s, i) => (escolhidos.includes(i + 1) && novos[i] ? novos[i] : s)) };
+    }
   }
 
   // Cliente em "publicar direto" não revisa: a peça já sai aprovada.
