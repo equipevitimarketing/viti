@@ -1,0 +1,75 @@
+// Meta (Facebook e Instagram): token de longa duração, tokens de Página e publicação de carrossel.
+const V = () => process.env.META_GRAPH_VERSION ?? "v21.0";
+const G = (caminho: string) => `https://graph.facebook.com/${V()}/${caminho.replace(/^\//, "")}`;
+
+async function graph<T = any>(caminho: string, params: Record<string, string> = {}, metodo: "GET" | "POST" = "GET"): Promise<T> {
+  const corpo = new URLSearchParams(params);
+  let r: Response;
+  try {
+    r = metodo === "GET"
+      ? await fetch(`${G(caminho)}?${corpo}`)
+      : await fetch(G(caminho), { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo });
+  } catch { throw new Error("Não deu para falar com a Meta agora. Tente de novo em alguns minutos."); }
+  const d = (await r.json().catch(() => ({}))) as any;
+  if (!r.ok || d.error) {
+    const e = d.error ?? {};
+    throw new Error(`Meta: ${e.error_user_msg ?? e.message ?? `erro ${r.status}`}${e.code ? ` (código ${e.code}${e.error_subcode ? `/${e.error_subcode}` : ""})` : ""}`);
+  }
+  return d as T;
+}
+
+export type PaginaMeta = { id: string; nome: string; token: string; igId: string | null; igUser: string | null };
+
+// Troca o token curto (1 a 2 h) por um de ~60 dias e pega o token de cada Página.
+// Token de Página obtido a partir de um token de usuário longo não expira.
+export async function contasMeta(tokenCurto: string) {
+  const longo = await graph<{ access_token: string; expires_in?: number }>("oauth/access_token", {
+    grant_type: "fb_exchange_token", client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET!, fb_exchange_token: tokenCurto,
+  });
+  const paginas: PaginaMeta[] = [];
+  let depois: string | undefined;
+  do {
+    const d = await graph<{ data: any[]; paging?: { cursors?: { after?: string }; next?: string } }>("me/accounts", {
+      fields: "id,name,access_token,instagram_business_account{id,username}", limit: "100", access_token: longo.access_token, ...(depois ? { after: depois } : {}),
+    });
+    for (const p of d.data ?? []) paginas.push({ id: p.id, nome: p.name, token: p.access_token, igId: p.instagram_business_account?.id ?? null, igUser: p.instagram_business_account?.username ?? null });
+    depois = d.paging?.next ? d.paging.cursors?.after : undefined;
+  } while (depois);
+  return { tokenUsuario: longo.access_token, expiraEm: longo.expires_in ? new Date(Date.now() + longo.expires_in * 1000) : null, paginas };
+}
+
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Instagram: um contêiner por imagem, o contêiner do carrossel e a publicação. Imagens em JPEG com URL pública.
+export async function publicarInstagram(igId: string, token: string, imagens: string[], legenda: string) {
+  if (imagens.length < 2 || imagens.length > 10) throw new Error("O carrossel do Instagram precisa ter de 2 a 10 imagens.");
+  const filhos: string[] = [];
+  for (const url of imagens) {
+    const c = await graph<{ id: string }>(`${igId}/media`, { image_url: url, is_carousel_item: "true", access_token: token }, "POST");
+    filhos.push(c.id);
+  }
+  const carrossel = await graph<{ id: string }>(`${igId}/media`, { media_type: "CAROUSEL", children: filhos.join(","), caption: legenda, access_token: token }, "POST");
+  // O Instagram baixa as imagens antes de liberar a publicação.
+  for (let i = 0; i < 30; i++) {
+    const s = await graph<{ status_code: string; status?: string }>(carrossel.id, { fields: "status_code,status", access_token: token });
+    if (s.status_code === "FINISHED") break;
+    if (s.status_code === "ERROR" || s.status_code === "EXPIRED") throw new Error(`Instagram recusou as imagens: ${s.status ?? s.status_code}`);
+    await espera(2000);
+  }
+  const pub = await graph<{ id: string }>(`${igId}/media_publish`, { creation_id: carrossel.id, access_token: token }, "POST");
+  const info = await graph<{ permalink?: string }>(pub.id, { fields: "permalink", access_token: token }).catch(() => ({ permalink: undefined }));
+  return { id: pub.id, link: info.permalink ?? null };
+}
+
+// Página do Facebook: fotos sem publicar e um post com todas elas.
+export async function publicarFacebook(paginaId: string, token: string, imagens: string[], texto: string) {
+  const fotos: string[] = [];
+  for (const url of imagens) {
+    const f = await graph<{ id: string }>(`${paginaId}/photos`, { url, published: "false", access_token: token }, "POST");
+    fotos.push(f.id);
+  }
+  const post = await graph<{ id: string }>(`${paginaId}/feed`, {
+    message: texto, attached_media: JSON.stringify(fotos.map((id) => ({ media_fbid: id }))), access_token: token,
+  }, "POST");
+  return { id: post.id, link: `https://www.facebook.com/${post.id}` };
+}

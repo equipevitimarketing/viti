@@ -5,6 +5,7 @@ import { Slide } from '../components/Slide'
 import { CampoTexto } from '../components/Microfone'
 import AnexosProducao from '../components/Anexos'
 import InsightsPeca from '../components/Insights'
+import Publicacao from '../components/Publicacao'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
@@ -104,15 +105,7 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
         </div>
       )}
 
-      <div className="cartao peca">
-        <div className="peca-topo"><h2>Publicação</h2><span className="rotulo">{aprovadas} de {pecasTexto.length} peças aprovadas</span></div>
-        <div className="publicar">
-          {Object.entries(p.formatos).filter(([, f]) => f.length).map(([rede]) => (
-            <button key={rede} className="btn" disabled title="A publicação via Make entra na fase 3">Publicar no {NOME_REDE[rede]}</button>
-          ))}
-        </div>
-        <p className="sub" style={{ fontSize: 13 }}>Os botões liberam quando todas as peças estiverem aprovadas e a publicação via Make estiver ligada (fase 3).</p>
-      </div>
+      <Publicacao producao={p} carrossel={carrossel} legenda={legendas.find((l) => l.rede === 'instagram')} aprovadas={aprovadas} total={pecasTexto.length} aoMudar={carregar} />
     </>
   )
 }

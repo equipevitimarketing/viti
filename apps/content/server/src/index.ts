@@ -12,9 +12,10 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
-import { IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
+import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
-import { IDS_REDES, PROVEDORES, REDES, cifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
+import { contasMeta, publicarFacebook, publicarInstagram } from "./lib/meta.js";
+import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
@@ -297,9 +298,28 @@ app.get("/api/redes/retorno/:provedor", async (req, rep) => {
   if (tipo !== "rede" || prov !== provedor || !q.code) return rep.code(400).send(paginaRetorno(false, "Pedido de conexão inválido."));
   try {
     const t = await trocarCodigo(provedor, q.code);
+    if (provedor === "meta") {
+      // Token longo + token de cada Página (não expira). Cada rede guarda a Página escolhida.
+      const m = await contasMeta(t.token);
+      if (!m.paginas.length) return rep.send(paginaRetorno(false, "Nenhuma Página do Facebook foi autorizada. Conecte de novo e marque a Página da empresa."));
+      const tokenCifrado = cifrar(JSON.stringify({ token: m.tokenUsuario, paginas: m.paginas.map(({ id, token, igId }) => ({ id, token, igId })) }));
+      const paginas = m.paginas.map(({ id, nome, igId, igUser }) => ({ id, nome, igId, instagram: igUser }));
+      for (const rede of ["instagram", "facebook"] as const) {
+        const atual = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
+        const anterior = (atual?.dados as { paginaId?: string } | null)?.paginaId;
+        const validas = rede === "instagram" ? paginas.filter((x) => x.igId) : paginas;
+        const paginaId = validas.find((x) => x.id === anterior)?.id ?? validas[0]?.id ?? null;
+        const dados = { paginas, paginaId };
+        await db.redeConta.upsert({
+          where: { empresaId_rede: { empresaId, rede } },
+          create: { empresaId, rede, ativa: false, status: "conectada", dados, tokenCifrado, expiraEm: m.expiraEm, conectadoEm: new Date() },
+          update: { status: "conectada", dados, tokenCifrado, expiraEm: m.expiraEm, conectadoEm: new Date() },
+        });
+      }
+      return rep.send(paginaRetorno(true, "Facebook e Instagram conectados."));
+    }
     const dados = await dadosDaConta(provedor, t.token);
     const tokenCifrado = cifrar(JSON.stringify({ token: t.token, renovar: t.renovar }));
-    // Instagram e Facebook usam o mesmo login (Meta): a conexão vale para as duas.
     for (const rede of IDS_REDES.filter((r) => REDES[r].conexao === provedor)) {
       await db.redeConta.upsert({
         where: { empresaId_rede: { empresaId, rede } },
@@ -323,6 +343,114 @@ app.delete("/api/redes/:empresaId/conexao/:provedor", { preHandler: exigeLogin }
 });
 
 // --- Anexos de uma peça (Refazer/ajuste): imagens, textos e vídeos curtos, até 15 por peça ---
+
+// --- Publicação na Meta ---
+// Escolhe qual Página (e o Instagram ligado a ela) cada rede usa.
+app.put("/api/redes/:empresaId/pagina", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const { rede, paginaId } = z.object({ rede: z.enum(["instagram", "facebook"]), paginaId: z.string().min(1) }).parse(req.body);
+  const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
+  const dados = conta?.dados as { paginas?: { id: string; igId: string | null }[] } | null;
+  const pagina = dados?.paginas?.find((x) => x.id === paginaId);
+  if (!conta || !pagina) return rep.code(404).send({ erro: "Página não encontrada nesta conexão" });
+  if (rede === "instagram" && !pagina.igId) return rep.code(400).send({ erro: "Esta Página não tem um Instagram profissional ligado" });
+  await db.redeConta.update({ where: { id: conta.id }, data: { dados: { ...dados, paginaId } } });
+  return { ok: true };
+});
+
+// Imagens públicas dos posts (a Meta baixa daqui). Pasta com nome aleatório, sem listagem.
+const PASTA_PUBLICA = path.join(DADOS_DIR, "publico");
+app.get("/publico/:pasta/:arquivo", async (req, rep) => {
+  const { pasta, arquivo } = req.params as { pasta: string; arquivo: string };
+  if (!/^[a-f0-9-]{36}$/.test(pasta) || !/^\d{1,2}\.jpg$/.test(arquivo)) return rep.code(404).send({ erro: "Não encontrado" });
+  const caminho = path.join(PASTA_PUBLICA, pasta, arquivo);
+  if (!existsSync(caminho)) return rep.code(404).send({ erro: "Não encontrado" });
+  rep.header("Cache-Control", "public, max-age=86400");
+  return rep.type("image/jpeg").send(createReadStream(caminho));
+});
+
+async function credencialMeta(empresaId: string, rede: "instagram" | "facebook") {
+  const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
+  if (!conta || conta.status !== "conectada" || !conta.tokenCifrado) throw new Error(`Conecte o ${rede === "instagram" ? "Instagram" : "Facebook"} em Configurações, passo 2.`);
+  const dados = conta.dados as { paginaId?: string } | null;
+  const seg = JSON.parse(decifrar(conta.tokenCifrado)) as { paginas?: { id: string; token: string; igId: string | null }[] };
+  const pagina = seg.paginas?.find((x) => x.id === dados?.paginaId);
+  if (!pagina) throw new Error("Escolha a Página em Configurações, passo 2.");
+  if (rede === "instagram" && !pagina.igId) throw new Error("A Página escolhida não tem Instagram profissional ligado.");
+  return pagina;
+}
+
+app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req, rep) => {
+  const p = await db.producao.findUnique({ where: { id: (req.params as { id: string }).id } });
+  if (!p || !podeAcessarEmpresa(req.user, p.empresaId)) return rep.code(404).send({ erro: "Produção não encontrada" });
+  const [publicacoes, contas] = await Promise.all([
+    db.publicacao.findMany({ where: { producaoId: p.id }, orderBy: { criadoEm: "desc" } }),
+    db.redeConta.findMany({ where: { empresaId: p.empresaId, rede: { in: ["instagram", "facebook"] } } }),
+  ]);
+  return {
+    podePublicar: podeAprovar(req.user, p.empresaId),
+    redes: ["instagram", "facebook"].map((rede) => {
+      const c = contas.find((x) => x.rede === rede);
+      const d = c?.dados as { paginaId?: string; paginas?: { id: string; nome: string; instagram: string | null }[] } | null;
+      const pg = d?.paginas?.find((x) => x.id === d.paginaId);
+      return { rede, ativa: c?.ativa ?? false, conectada: c?.status === "conectada" && !!pg, conta: pg ? (rede === "instagram" ? (pg.instagram ? `@${pg.instagram}` : null) : pg.nome) : null };
+    }),
+    publicacoes: publicacoes.map(({ imagens, ...x }) => x),
+  };
+});
+
+// Publica o carrossel aprovado. O navegador manda os slides já em JPEG 1080x1350; a legenda é a do Instagram aprovada.
+app.post("/api/pecas/:id/publicar", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
+  if (!podeAprovar(req.user, peca.producao.empresaId)) return rep.code(403).send({ erro: "Só quem aprova pode publicar" });
+  if (peca.tipo !== "carrossel") return rep.code(400).send({ erro: "Por enquanto só o carrossel é publicado automaticamente" });
+  if (!["aprovada", "publicada"].includes(peca.status)) return rep.code(409).send({ erro: "Aprove o carrossel antes de publicar" });
+  if (!req.isMultipart()) return rep.code(400).send({ erro: "Envie as imagens dos slides" });
+
+  let rede = "";
+  const pasta = randomUUID();
+  const dir = path.join(PASTA_PUBLICA, pasta);
+  await mkdir(dir, { recursive: true });
+  const imagens: string[] = [];
+  for await (const parte of req.parts()) {
+    if (parte.type === "field") { if (parte.fieldname === "rede") rede = String(parte.value); continue; }
+    const dados = await parte.toBuffer();
+    if (dados[0] !== 0xff || dados[1] !== 0xd8) return rep.code(400).send({ erro: "As imagens precisam ser JPEG" });
+    if (dados.length > LIMITE_IMAGEM * 2) return rep.code(400).send({ erro: "Imagem grande demais" });
+    if (imagens.length >= 10) return rep.code(400).send({ erro: "Máximo de 10 slides" });
+    const nome = `${imagens.length + 1}.jpg`;
+    await writeFile(path.join(dir, nome), dados);
+    imagens.push(`${(process.env.URL_PUBLICA ?? "https://content.vitimarketing.com.br").replace(/\/$/, "")}/publico/${pasta}/${nome}`);
+  }
+  if (rede !== "instagram" && rede !== "facebook") return rep.code(400).send({ erro: "Rede inválida" });
+  // "publicando" há mais de 10 min = travou (servidor reiniciou no meio); libera nova tentativa.
+  if (await db.publicacao.findFirst({ where: { pecaId: peca.id, rede, OR: [{ status: "publicada" }, { status: "publicando", criadoEm: { gt: new Date(Date.now() - 10 * 60_000) } }] } }))
+    return rep.code(409).send({ erro: `Este carrossel já foi publicado (ou está sendo publicado) no ${rede === "instagram" ? "Instagram" : "Facebook"}` });
+
+  const legenda = await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "legenda", rede: "instagram" } });
+  if (legenda && !["aprovada", "publicada"].includes(legenda.status)) return rep.code(409).send({ erro: "Aprove a legenda do Instagram antes de publicar" });
+  const c = legenda?.conteudo as { texto?: string; hashtags?: string[] } | null;
+  const texto = [c?.texto ?? "", (c?.hashtags ?? []).map((h) => `#${h}`).join(" ")].filter(Boolean).join("\n\n");
+
+  const pub = await db.publicacao.create({ data: { producaoId: peca.producaoId, pecaId: peca.id, rede, status: "publicando", imagens, usuarioId: req.user.id } });
+  try {
+    const pg = await credencialMeta(peca.producao.empresaId, rede);
+    const r = rede === "instagram" ? await publicarInstagram(pg.igId!, pg.token, imagens, texto) : await publicarFacebook(pg.id, pg.token, imagens, texto);
+    await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link } });
+    await db.peca.updateMany({ where: { id: { in: [peca.id, ...(legenda ? [legenda.id] : [])] } }, data: { status: "publicada" } });
+    await atualizarStatusProducao(peca.producaoId);
+    req.log.info({ pecaId: peca.id, rede, externoId: r.id }, "publicado");
+    return { ok: true, link: r.link };
+  } catch (e) {
+    const erro = (e as Error).message;
+    await db.publicacao.update({ where: { id: pub.id }, data: { status: "erro", erro } });
+    req.log.error({ pecaId: peca.id, rede, erro }, "falha ao publicar");
+    return rep.code(502).send({ erro });
+  }
+});
+
 const LIMITE_INSIGHTS = 15;
 const LIMITE_VIDEO_CURTO = 100 * 1024 * 1024;
 

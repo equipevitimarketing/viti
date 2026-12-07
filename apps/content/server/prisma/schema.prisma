@@ -133,3 +133,22 @@ model RedeConta {
 
   @@unique([empresaId, rede])
 }
+
+// Cada publicação feita numa rede (com o id e o link do post).
+model Publicacao {
+  id         String   @id @default(cuid())
+  producaoId String
+  pecaId     String
+  rede       String   // instagram | facebook
+  status     String   // publicando | publicada | erro
+  externoId  String?
+  link       String?  @db.Text
+  erro       String?  @db.Text
+  imagens    Json?
+  usuarioId  String
+  criadoEm   DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([producaoId])
+  @@index([pecaId, rede])
+}

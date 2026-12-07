@@ -58,6 +58,8 @@ export function urlAutorizacao(p: Provedor, state: string) {
     [c.chaveId]: c.id()!, redirect_uri: urlRetorno(p), response_type: "code", state,
     scope: c.escopos.join(c.separador), ...("extras" in c ? c.extras : {}),
   });
+  // Login do Facebook para Empresas pode usar uma configuração (config_id) no lugar dos escopos.
+  if (p === "meta" && process.env.META_CONFIG_ID) { q.delete("scope"); q.set("config_id", process.env.META_CONFIG_ID); }
   return `${c.autorizar()}?${q}`;
 }
 

@@ -343,3 +343,5 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .rede-num { font-size: 12px; font-weight: 700; color: var(--texto-3); margin-right: 4px; }
 .insights { display: grid; gap: 10px; border-top: 1px solid var(--linha); padding-top: 12px; }
 .insights-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.campo select { width: 100%; background: var(--fundo-2); border: 1px solid var(--linha-forte); border-radius: 10px; padding: 12px 14px; font-weight: 400; color-scheme: dark; }
+:root[data-theme="light"] .campo select { color-scheme: light; }

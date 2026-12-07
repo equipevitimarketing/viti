@@ -84,7 +84,8 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
           </label>
           {r.conexao && (
             <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
-              {r.status === 'conectada' && <p className="sub" style={{ fontSize: 14, margin: 0 }}>Conta ligada: <strong>{contaLigada(r)}</strong>{r.conectadoEm && ` · desde ${new Date(r.conectadoEm).toLocaleDateString('pt-BR')}`}</p>}
+              {r.status === 'conectada' && !r.dados?.paginas && <p className="sub" style={{ fontSize: 14, margin: 0 }}>Conta ligada: <strong>{contaLigada(r)}</strong>{r.conectadoEm && ` · desde ${new Date(r.conectadoEm).toLocaleDateString('pt-BR')}`}</p>}
+              {r.status === 'conectada' && r.dados?.paginas && <EscolhaPagina r={r} empresaId={empresaId} podeEditar={d.podeEditar} aoMudar={carregar} />}
               <div className="acoes">
                 {d.podeEditar && (r.conexaoDisponivel
                   ? <button type="button" className="btn pequeno primario" onClick={() => conectar(r)}>{r.status === 'conectada' ? 'Reconectar' : `Conectar com ${r.nomeConexao}`}</button>
@@ -103,5 +104,27 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
 
       {d.podeEditar && <div className="acoes"><button type="button" className="btn primario" disabled={salvo} onClick={salvar}>{salvo ? 'Redes salvas' : 'Salvar redes'}</button>{msg && <span className="rotulo">{msg}</span>}</div>}
     </div>
+  )
+}
+
+// Meta: a conexão traz todas as Páginas autorizadas; aqui o cliente escolhe qual cada rede usa.
+function EscolhaPagina({ r, empresaId, podeEditar, aoMudar }: { r: RedeCfg; empresaId: string; podeEditar: boolean; aoMudar: () => void }) {
+  const paginas = (r.dados.paginas as { id: string; nome: string; instagram: string | null; igId: string | null }[])
+    .filter((p) => r.id !== 'instagram' || p.igId)
+  const [erro, setErro] = useState('')
+  if (!paginas.length) return <div className="erro-msg">{r.id === 'instagram'
+    ? 'Nenhuma Página autorizada tem Instagram profissional ligado. No Instagram, mude para conta profissional e ligue à Página do Facebook; depois clique em Reconectar.'
+    : 'Nenhuma Página foi autorizada. Clique em Reconectar e marque a Página da empresa.'}</div>
+  const escolher = async (paginaId: string) => {
+    setErro('')
+    try { await api(`/api/redes/${empresaId}/pagina`, { metodo: 'PUT', corpo: { rede: r.id, paginaId } }); aoMudar() } catch (x: any) { setErro(x.message) }
+  }
+  return (
+    <label className="campo">{r.id === 'instagram' ? 'Perfil do Instagram que vai publicar' : 'Página do Facebook que vai publicar'}
+      <select value={r.dados.paginaId ?? ''} disabled={!podeEditar} onChange={(e) => escolher(e.target.value)}>
+        {paginas.map((p) => <option key={p.id} value={p.id}>{r.id === 'instagram' ? `@${p.instagram} (Página ${p.nome})` : p.nome}</option>)}
+      </select>
+      {erro && <span className="erro-msg">{erro}</span>}
+    </label>
   )
 }
