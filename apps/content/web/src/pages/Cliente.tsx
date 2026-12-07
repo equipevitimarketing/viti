@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { gravarRascunho, lerRascunho } from '../lib/rascunho'
 import { useParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Empresa } from './Clientes'
@@ -26,7 +27,9 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
   const id = idFixo ?? params.id!
   const [e, setE] = useState<Empresa | null>(null)
   const [msg, setMsg] = useState('')
-  const [aberto, setAberto] = useState(1)
+  const [aberto, setAbertoBruto] = useState(1)
+  const setAberto = (n: number) => { setAbertoBruto(n); gravarRascunho(`passo:${id}`, n) }
+  useEffect(() => { const n = lerRascunho<number>(`passo:${id}`); if (n !== null) setAbertoBruto(n) }, [id])
   useEffect(() => { api<Empresa>(`/api/empresas/${id}`).then(setE) }, [id])
   if (!e) return null
 

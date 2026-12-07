@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { IconeRede } from './IconeRede'
+import { gravarRascunho, lerRascunho } from '../lib/rascunho'
 
 // Configuração do site do cliente para publicar artigos pelo cPanel.
 // Três passos curtos: 1) acesso (site, servidor, usuário e chave de API), 2) o que a plataforma encontrou, 3) pronto.
@@ -31,10 +32,21 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
   const [erro, setErro] = useState('')
   const [msg, setMsg] = useState('')
 
-  const carregar = useCallback(() => api<Estado>(`/api/site/${empresaId}`).then((x) => {
-    setE(x); setC(x.config ?? vazio(x.nomeEmpresa)); setEditando(!x.config || x.status !== 'conectada')
-  }), [empresaId])
-  useEffect(() => { carregar() }, [carregar])
+  // Rascunho do que foi digitado (sem a chave), para não perder nada se a aba recarregar.
+  type Rascunho = { c: Config; achados: string[] | null; editando: boolean }
+  const chaveRascunho = `site:${empresaId}`
+  const carregar = useCallback((usarRascunho = false) => api<Estado>(`/api/site/${empresaId}`).then((x) => {
+    setE(x)
+    const r = usarRascunho ? lerRascunho<Rascunho>(chaveRascunho) : null
+    if (r) { setC(r.c); setAchados(r.achados); setEditando(r.editando); return }
+    setC(x.config ?? vazio(x.nomeEmpresa)); setEditando(!x.config || x.status !== 'conectada')
+  }), [empresaId, chaveRascunho])
+  useEffect(() => { carregar(true) }, [carregar])
+  useEffect(() => {
+    if (!c || !e) return
+    const mexeu = editando && JSON.stringify(c) !== JSON.stringify(e.config ?? vazio(e.nomeEmpresa))
+    gravarRascunho(chaveRascunho, mexeu || achados ? { c: { ...c, tokenSalvo: undefined }, achados, editando } : null)
+  }, [c, achados, editando, e, chaveRascunho])
   if (!e || !c) return null
 
   const conectado = e.status === 'conectada' && !!e.config
@@ -57,7 +69,7 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
     setErro(''); setOcupado('salvar')
     try {
       await api(`/api/site/${empresaId}`, { metodo: 'PUT', corpo: { ...c, host: c.cpanel.host, porta: c.cpanel.porta, usuario: c.cpanel.usuario, token: token.trim() || undefined } })
-      setMsg('Site conectado. Os artigos aprovados já podem ser publicados.'); setAchados(null); setToken(''); await carregar(); setEditando(false)
+      setMsg('Site conectado. Os artigos aprovados já podem ser publicados.'); setAchados(null); setToken(''); gravarRascunho(chaveRascunho, null); await carregar(); setEditando(false)
     } catch (x: any) { setErro(x.message) } finally { setOcupado('') }
   }
   const desconectar = async () => {
@@ -130,7 +142,7 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
         <div className="acoes" style={{ marginTop: 12 }}>
           <button type="button" className="btn primario" disabled={!prontoParaProcurar || !!ocupado} onClick={procurar}>
             {ocupado === 'procurar' ? 'Conectando e procurando…' : 'Conectar e procurar o site'}</button>
-          {conectado && <button type="button" className="btn" onClick={() => { setEditando(false); carregar() }}>Cancelar</button>}
+          {conectado && <button type="button" className="btn" onClick={() => { gravarRascunho(chaveRascunho, null); setAchados(null); carregar() }}>Cancelar</button>}
         </div>
       </div>}
 
