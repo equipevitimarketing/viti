@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { api, NOME_STATUS, type Peca } from '../api'
 import { CampoTexto } from './Microfone'
 import { confirmar } from './Confirmar'
+import ConviteIntegracao from './ConviteIntegracao'
+import type { Integracoes } from '../lib/integracoes'
 
 const NOME_CENA: Record<string, string> = {
   manchete: 'Frase na tela', lista: 'Lista', numero: 'Número', comparacao: 'Comparação', tela_cheia: 'Tela cheia',
@@ -9,7 +11,9 @@ const NOME_CENA: Record<string, string> = {
 }
 
 // Vídeo de opinião (com o apresentador) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
-export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovada }: { peca: Peca; podeAprovar: boolean; aoMudar: () => void; legendaAprovada: boolean }) {
+export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovada, integ, comConfig = false, empresaId }: {
+  peca: Peca; podeAprovar: boolean; aoMudar: () => void; legendaAprovada: boolean; integ?: Integracoes | null; comConfig?: boolean; empresaId?: string
+}) {
   const [painel, setPainel] = useState<'ajuste' | 'refazer' | null>(null)
   const [pedido, setPedido] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -76,12 +80,19 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
                   </div>
                 </div>}
             {pronto && <p className="sub" style={{ fontSize: 13, marginTop: 8 }}>{r!.duracao} s · 1080x1920 · legenda palavra por palavra</p>}
-            {pronto && podeAprovar && (peca.status === 'aprovada' || peca.status === 'publicada') && (
-              <div className="acoes" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-                <button className="btn primario pequeno" disabled={ocupado || !legendaAprovada} title={legendaAprovada ? '' : 'Aprove a legenda do Instagram antes'} onClick={() => publicar('instagram')}>Publicar Reels no Instagram</button>
-                <button className="btn pequeno" disabled={ocupado || !legendaAprovada} onClick={() => publicar('facebook')}>Publicar no Facebook</button>
-              </div>
-            )}
+            {pronto && podeAprovar && (peca.status === 'aprovada' || peca.status === 'publicada') && (() => {
+              // Só aparece publicar onde a empresa já conectou; o resto vira um convite discreto.
+              const pode = integ?.libera.publicar ?? {}
+              const faltam = (['instagram', 'facebook'] as const).filter((r) => !pode[r])
+              return <>
+                {(pode.instagram || pode.facebook) && <div className="acoes" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+                  {pode.instagram && <button className="btn primario pequeno" disabled={ocupado || !legendaAprovada} title={legendaAprovada ? '' : 'Aprove a legenda do Instagram antes'} onClick={() => publicar('instagram')}>Publicar Reels no Instagram</button>}
+                  {pode.facebook && <button className="btn pequeno" disabled={ocupado || !legendaAprovada} onClick={() => publicar('facebook')}>Publicar no Facebook</button>}
+                </div>}
+                {integ && <div style={{ marginTop: 10 }}><ConviteIntegracao ids={faltam} empresaId={empresaId} comLink={comConfig}
+                  texto={faltam.length === 2 ? 'Conecte Instagram ou Facebook para publicar este vídeo direto daqui.' : `Conecte o ${faltam[0] === 'instagram' ? 'Instagram' : 'Facebook'} para publicar lá também.`} /></div>}
+              </>
+            })()}
             {msg && <p className="sub" style={{ fontSize: 13, marginTop: 8, wordBreak: 'break-all' }}>{msg}</p>}
           </div>
           <div>

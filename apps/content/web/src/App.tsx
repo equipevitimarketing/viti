@@ -98,8 +98,8 @@ export default function App() {
             {adminMais && <Route path="/equipe" element={<Usuarios meuPapel={eu.papel} meuId={eu.id} />} />}
           </> : <>
             <Route path="/" element={<Producoes key={empresaFoco ?? 'todas'} verCliente={false} empresaId={naConta ? empresaFoco : undefined} />} />
-            <Route path="/nova" element={<Nova key={empresaFoco ?? 'todas'} eu={eu} conta={naConta ? conta : null} />} />
-            <Route path="/producao/:id" element={<ProducaoPagina contaId={naConta ? conta!.id : undefined} />} />
+            <Route path="/nova" element={<Nova key={empresaFoco ?? 'todas'} eu={eu} conta={naConta ? conta : null} comConfig={naConta || dono} />} />
+            <Route path="/producao/:id" element={<ProducaoPagina contaId={naConta ? conta!.id : undefined} comConfig={naConta || dono} />} />
             <Route path="/cronograma" element={<Cronograma key={empresaFoco ?? 'todas'} empresaId={naConta ? empresaFoco : undefined} verCliente={false} />} />
             {naConta && <Route path="/configuracoes" element={<Cliente key={conta!.id} idFixo={conta!.id} eu={eu} />} />}
             {dono && <Route path="/configuracoes" element={<Cliente idFixo={eu.empresaId!} eu={eu} />} />}
