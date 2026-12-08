@@ -1,6 +1,9 @@
 // Edições seguras nos arquivos do site do cliente (.htaccess, sitemap, lista do blog e página do artigo).
 // Tudo aqui é puro (texto entra, texto sai), para poder testar sem servidor. Quem grava é o publicarSite.ts.
 
+// Erro com mensagem pronta para o cliente (vai para o painel como está).
+export class ErroSite extends Error {}
+
 export const INICIO_BLOCO = "# BEGIN VitiCONTENT";
 export const FIM_BLOCO = "# END VitiCONTENT";
 const AVISO_BLOCO = "# Rotas dos artigos publicados pela VitiCONTENT. Não edite entre estas linhas; o resto do arquivo não é tocado.";
@@ -16,7 +19,7 @@ function partesHtaccess(conteudo: string) {
   const ini = conteudo.indexOf(INICIO_BLOCO);
   const fim = conteudo.indexOf(FIM_BLOCO);
   if ((ini < 0) !== (fim < 0) || (ini >= 0 && fim < ini) || conteudo.indexOf(INICIO_BLOCO, ini + 1) > 0)
-    throw new Error("O bloco da VitiCONTENT no .htaccess está incompleto ou repetido. Nada foi alterado; confira o arquivo no cPanel.");
+    throw new ErroSite("O bloco da VitiCONTENT no .htaccess está incompleto ou repetido. Nada foi alterado; confira o arquivo no cPanel.");
   if (ini < 0) return null;
   const fimLinha = conteudo.indexOf("\n", fim);
   const ate = fimLinha < 0 ? conteudo.length : fimLinha + 1;
@@ -40,8 +43,8 @@ function montarBloco(rotas: Rota[], eol: string) {
 // O bloco novo entra antes do "# BEGIN WordPress" (o WordPress manda tudo para o index.php e as nossas regras
 // precisam vir antes); sem WordPress, entra no topo. Devolve o arquivo novo e se mudou algo.
 export function aplicarRotaHtaccess(conteudo: string, rota: Rota): { conteudo: string; mudou: boolean } {
-  if (!slugValido(rota.slug)) throw new Error(`Endereço do artigo inválido: ${rota.slug}`);
-  if (!/^\/[A-Za-z0-9_\-./]+$/.test(rota.destino) || rota.destino.includes("..")) throw new Error(`Destino da rota inválido: ${rota.destino}`);
+  if (!slugValido(rota.slug)) throw new ErroSite(`Endereço do artigo inválido: ${rota.slug}`);
+  if (!/^\/[A-Za-z0-9_\-./]+$/.test(rota.destino) || rota.destino.includes("..")) throw new ErroSite(`Destino da rota inválido: ${rota.destino}`);
   const eol = conteudo.includes("\r\n") ? "\r\n" : "\n";
   const p = partesHtaccess(conteudo);
   const rotas = p ? [...p.rotas] : [];
@@ -63,12 +66,12 @@ export function aplicarRotaHtaccess(conteudo: string, rota: Rota): { conteudo: s
 // Garantia final: tirando o bloco da VitiCONTENT, o arquivo tem que ser idêntico ao original.
 export function conferirForaDoBloco(original: string, novo: string) {
   const fora = (s: string) => { const p = partesHtaccess(s); return (p ? p.antes + p.depois : s).split(/\r?\n/).filter((l) => l.trim() !== "").join("\n"); };
-  if (fora(original) !== fora(novo)) throw new Error("A edição do .htaccess mexeria em regras fora do bloco da VitiCONTENT. Nada foi gravado.");
+  if (fora(original) !== fora(novo)) throw new ErroSite("A edição do .htaccess mexeria em regras fora do bloco da VitiCONTENT. Nada foi gravado.");
 }
 
 // --- sitemap.xml ---
 export function aplicarSitemap(xml: string, url: string, data: string): { conteudo: string; mudou: boolean } {
-  if (!/<urlset[\s>]/.test(xml) || !xml.includes("</urlset>")) throw new Error("O sitemap.xml não tem o formato esperado (<urlset>). Nada foi alterado.");
+  if (!/<urlset[\s>]/.test(xml) || !xml.includes("</urlset>")) throw new ErroSite("O sitemap.xml não tem o formato esperado (<urlset>). Nada foi alterado.");
   const esc = escXml(url);
   const existente = new RegExp(`<url>\\s*<loc>\\s*${reEsc(esc)}\\s*</loc>[\\s\\S]*?</url>`).exec(xml);
   if (existente) {
@@ -95,18 +98,18 @@ const textoDe = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, "
 // A lista é achada pelo id do elemento (ex. "edlist"). Idempotente: se o link já está na lista, não mexe.
 export function aplicarItemBlog(html: string, listaId: string, item: ItemBlog): { conteudo: string; mudou: boolean } {
   const abre = new RegExp(`<(ul|ol|div|section)\\b[^>]*\\bid=["']${reEsc(listaId)}["'][^>]*>`).exec(html);
-  if (!abre) throw new Error(`Não achei a lista do blog (id="${listaId}"). Confira o id em Configurações.`);
+  if (!abre) throw new ErroSite(`Não achei a lista do blog (id="${listaId}"). Confira o id em Configurações.`);
   const tag = abre[1];
   const ini = abre.index + abre[0].length;
   const fimLista = fechamento(html, tag, abre.index);
-  if (fimLista < 0) throw new Error("A lista do blog não fecha. Nada foi alterado.");
+  if (fimLista < 0) throw new ErroSite("A lista do blog não fecha. Nada foi alterado.");
   const lista = html.slice(ini, fimLista);
   if (new RegExp(`href=["'](${reEsc(item.url)}|${reEsc(item.caminho)})/?["']`).test(lista)) return { conteudo: html, mudou: false };
 
   const filho = /<(li|article|div)\b[^>]*>/.exec(lista);
-  if (!filho) throw new Error("A lista do blog está vazia; não há modelo de item para copiar.");
+  if (!filho) throw new ErroSite("A lista do blog está vazia; não há modelo de item para copiar.");
   const fimFilho = fechamento(lista, filho[1], filho.index);
-  if (fimFilho < 0) throw new Error("Não deu para ler o primeiro item da lista do blog.");
+  if (fimFilho < 0) throw new ErroSite("Não deu para ler o primeiro item da lista do blog.");
   const modelo = lista.slice(filho.index, fimFilho + `</${filho[1]}>`.length);
 
   const velhoHref = /href=["']([^"']+)["']/.exec(modelo)?.[1];
@@ -115,7 +118,7 @@ export function aplicarItemBlog(html: string, listaId: string, item: ItemBlog): 
   const velhaImg = /<img\b[^>]*\bsrc=["']([^"']+)["']/.exec(modelo)?.[1];
   const velhaData = /class=["'][^"']*date[^"']*["'][^>]*>([^<]*)</.exec(modelo)?.[1];
   const velhaCat = /class=["'][^"']*\b(?:ed-)?cat\b[^"']*["'][^>]*>([^<]*)</.exec(modelo)?.[1];
-  if (!velhoHref || !velhoTitulo) throw new Error("O item modelo do blog não tem link e título; não sei como copiar o formato.");
+  if (!velhoHref || !velhoTitulo) throw new ErroSite("O item modelo do blog não tem link e título; não sei como copiar o formato.");
 
   let novo = modelo;
   const trocar = (de: string | undefined, para: string) => {
@@ -207,14 +210,28 @@ const minutosDeLeitura = (html: string) => Math.max(1, Math.round(textoDe(html).
 // Fim do miolo no modelo: o primeiro destes que aparecer depois do início (o que vem depois é mantido: autor, CTA, rodapé).
 const FINS_MIOLO = ['<section class="author"', '<section class="final-cta"', '<section class="related"', "</article>", "</main>"];
 
+// Onde fica o texto na página modelo. Só aceita um padrão claro: <article> com <h1> dentro (ou <main> com <h1>).
+// Sem isso, devolve o motivo em vez de adivinhar.
+export function mioloDoModelo(modelo: string): { ini: number; fim: number } | { motivo: string } {
+  if (!/<\/head>/i.test(modelo) || !/<body\b/i.test(modelo)) return { motivo: "não é uma página HTML completa (sem <head> ou <body>)" };
+  for (const tag of ["article", "main"]) {
+    for (const abre of modelo.matchAll(new RegExp(`<${tag}\\b[^>]*>`, "gi"))) {
+      const ini = abre.index! + abre[0].length;
+      const fecha = fechamento(modelo, tag, abre.index!);
+      const fins = FINS_MIOLO.map((f) => modelo.indexOf(f, ini)).filter((i) => i >= 0);
+      if (fecha >= 0) fins.push(fecha);
+      if (!fins.length) continue;
+      const fim = Math.min(...fins);
+      if (/<h1\b/i.test(modelo.slice(ini, fim))) return { ini, fim };
+    }
+  }
+  return { motivo: "não tem um <article> (ou <main>) com o título <h1> do texto dentro, então não é uma página de artigo" };
+}
+
 export function montarPagina(modelo: string, a: DadosArtigo, m: MetaPagina): string {
-  if (!/<\/head>/i.test(modelo) || !/<body\b/i.test(modelo)) throw new Error("A página modelo não parece um HTML completo (sem <head> ou <body>).");
-  const abre = /<article\b[^>]*>/i.exec(modelo) ?? /<main\b[^>]*>/i.exec(modelo);
-  if (!abre) throw new Error("A página modelo não tem <article> nem <main>; não sei onde pôr o texto do artigo.");
-  const ini = abre.index + abre[0].length;
-  const fins = FINS_MIOLO.map((f) => modelo.indexOf(f, ini)).filter((i) => i >= 0);
-  if (!fins.length) throw new Error("Não achei onde termina o texto na página modelo.");
-  const fim = Math.min(...fins);
+  const r = mioloDoModelo(modelo);
+  if ("motivo" in r) throw new ErroSite(`A página modelo ${r.motivo}.`);
+  const { ini, fim } = r;
 
   const t = escHtml(a.titulo);
   const crumbs = `<div class="crumbs" aria-label="Breadcrumb"><a href="${escAttr(m.dominio)}/">Início</a> › ${m.urlBlog ? `<a href="${escAttr(m.urlBlog)}">Blog</a> › ` : ""}<span>${t}</span></div>`;
@@ -261,6 +278,8 @@ function trocarHead(pagina: string, a: DadosArtigo, m: MetaPagina) {
   for (const [attr, nome, valor] of metas) head = trocarMeta(head, attr, nome, valor);
   // Sem imagem nova, tira as meta de imagem herdadas do modelo (seriam de outro artigo).
   if (!m.imagem) head = head.replace(/<meta\b[^>]*(?:property|name)=["'](?:og:image(?::[a-z]+)?|twitter:image)["'][^>]*>\s*/gi, "");
+  // Artigo é para ser encontrado: nunca herda noindex do modelo.
+  head = head.replace(/<meta\b[^>]*name=["']robots["'][^>]*>/gi, (t) => (/noindex/i.test(t) ? '<meta name="robots" content="index,follow">' : t));
   const canonical = `<link rel="canonical" href="${escAttr(m.url)}">`;
   head = /<link\b[^>]*rel=["']canonical["'][^>]*>/i.test(head) ? head.replace(/<link\b[^>]*rel=["']canonical["'][^>]*>/i, canonical) : head + canonical + "\n";
   // JSON-LD: troca os blocos do artigo (Article/BlogPosting, FAQPage, BreadcrumbList) e mantém os da empresa.

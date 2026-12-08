@@ -461,3 +461,7 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .heygen-conexao > div:first-child { display: grid; gap: 2px; min-width: 0; }
 .heygen-conexao strong { color: var(--texto); font-size: 15px; overflow-wrap: anywhere; }
 .heygen-chave { display: grid; gap: 8px; margin-bottom: 12px; }
+.capa-previa { margin: 0 0 20px; display: grid; gap: 8px; }
+.capa-previa img, .capa-carregando { width: 100%; height: auto; aspect-ratio: 1200 / 630; border-radius: 12px; border: 1px solid var(--linha); display: block; }
+.capa-carregando { display: grid; place-items: center; color: var(--texto-3); background: var(--fundo-2); }
+.capa-previa figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--texto-3); }

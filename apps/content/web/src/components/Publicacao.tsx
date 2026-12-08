@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ErroApi, NOME_REDE, type Peca, type Producao } from '../api'
 import { slidesEmJpeg } from './exportarSlides'
-import { capaEmJpeg } from './capaArtigo'
+import { capaEmJpeg, rotuloCapa } from './capaArtigo'
 import { Avatar, IconeRede } from './IconeRede'
 
 type Dados = {
@@ -60,7 +60,7 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
     try {
       setOcupado(`site:${simular ? 'Simulando…' : 'Preparando a capa…'}`)
       const fd = new FormData()
-      try { fd.append('capa', await capaEmJpeg(artigo.conteudo.titulo, producao.marca, d.site.dominio.replace(/^https?:\/\/(www\.)?/, '')), 'capa.jpg') } catch { /* sem capa, publica mesmo assim */ }
+      try { fd.append('capa', await capaEmJpeg(artigo.conteudo.titulo, producao.marca, d.site.dominio.replace(/^https?:\/\/(www\.)?/, ''), rotuloCapa(producao)), 'capa.jpg') } catch { /* sem capa, publica mesmo assim */ }
       if (!simular) setOcupado('site:Publicando e conferindo no ar…')
       const resp = await fetch(`/api/pecas/${artigo.id}/publicar-site${simular ? '?simular=1' : ''}`, { method: 'POST', body: fd, credentials: 'same-origin' })
       const corpo = await resp.json().catch(() => ({}))
