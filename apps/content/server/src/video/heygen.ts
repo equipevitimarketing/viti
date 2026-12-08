@@ -1,6 +1,6 @@
 // HeyGen (API v3): voz do clone com tempo por palavra, vídeo do avatar sincronizado com essa voz e listas de avatares/vozes.
-// Cada cliente pode ter a própria chave (guardada cifrada em ConfigIA.heygenChave). Sem ela, vale a chave da Viti no .env (HEYGEN_API_KEY).
-// Todas as funções recebem a chave já decifrada; null usa a do servidor.
+// Cada empresa usa só a própria chave (ver credencial.ts). Todas as funções recebem a chave já decifrada
+// e não há chave de reserva aqui: sem chave, a chamada falha em vez de usar a conta de outra empresa.
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
@@ -8,17 +8,16 @@ import { decifrar } from "../lib/redes.js";
 
 const BASE = "https://api.heygen.com";
 export type Chave = string | null | undefined;
-const chaveServidor = () => process.env.HEYGEN_API_KEY || null;
-// Chave do cliente (decifrada) ou null para usar a do servidor.
+// Chave própria da empresa (decifrada) ou null.
 export const chaveDoCliente = (cfg: { heygenChave?: string | null } | null | undefined): string | null => {
   if (!cfg?.heygenChave) return null;
   try { return decifrar(cfg.heygenChave); } catch { return null; }
 };
-export const heygenPronto = (chave?: Chave) => !!(chave || chaveServidor());
+export const heygenPronto = (chave?: Chave) => !!chave;
 
 async function chamar<T = any>(caminho: string, opcoes: { metodo?: string; corpo?: unknown } = {}, chave?: Chave): Promise<T> {
-  const k = chave || chaveServidor();
-  if (!k) throw new Error("A chave do HeyGen ainda não foi conectada.");
+  const k = chave;
+  if (!k) throw new Error("A conexão de vídeo desta conta ainda não foi configurada.");
   for (let tentativa = 0; ; tentativa++) {
     const r = await fetch(BASE + caminho, {
       method: opcoes.metodo ?? (opcoes.corpo ? "POST" : "GET"),
