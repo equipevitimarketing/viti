@@ -21,6 +21,10 @@ model Empresa {
   aprovacao  String    @default("revisar")
   // Linha editorial: tom, público, pilares, CTA padrão, termos a evitar, hashtags base, cores
   linhaEditorial Json?
+  // Cadastro da empresa (razão social, documento, contato, segmento, responsável, endereço, início do contrato)
+  cadastro   Json?
+  // Logo da conta: imagem pequena (até 512 px) já otimizada no navegador, guardada como data URL
+  logo       String?   @db.MediumText
   criadoEm   DateTime  @default(now())
   usuarios   Usuario[]
 }

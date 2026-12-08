@@ -12,6 +12,7 @@ export type FotoMarca = { id: string; nome: string };
 export type Ajuste = { versao: number; pedido: string; modo: "ajuste" | "refazer"; em: string; slides?: number[] };
 export type Cliente = {
   nome: string; slug: string; site: string | null;
+  cadastro?: { segmento?: string; cidade?: string; uf?: string } | null;
   guia?: GuiaMarca | null; fotos?: FotoMarca[];
   linhaEditorial: { tom?: string; publico?: string; pilares?: string[]; ctaPadrao?: string; evitar?: string; hashtags?: string[]; carrossel?: { modelo?: ModeloCarrossel | "automatico"; nome?: string; arroba?: string } } | null;
 };
@@ -21,6 +22,8 @@ function blocoCliente(c: Cliente) {
   const l = c.linhaEditorial ?? {};
   const linhas = [
     `Cliente: ${c.nome}${c.site ? ` (${c.site})` : ""}`,
+    c.cadastro?.segmento && `Segmento do negócio: ${c.cadastro.segmento}`,
+    c.cadastro?.cidade && `Cidade: ${c.cadastro.cidade}${c.cadastro.uf ? `/${c.cadastro.uf}` : ""}`,
     l.tom && `Tom de voz: ${l.tom}`,
     l.publico && `Público de sempre: ${l.publico}`,
     l.pilares?.length && `Pilares editoriais: ${l.pilares.join("; ")}`,

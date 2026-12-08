@@ -62,6 +62,17 @@ const Linha = z.object({
   }),
 }).partial();
 
+// Cadastro da empresa. Tudo opcional: a conta nasce só com o nome e vai sendo completada.
+const txt = (max: number) => z.string().trim().max(max).optional();
+export const Cadastro = z.object({
+  razaoSocial: txt(160), documento: txt(20), email: z.union([z.email(), z.literal("")]).optional(),
+  telefone: txt(30), whatsapp: txt(30), segmento: txt(80), responsavel: txt(100), cargoResponsavel: txt(80),
+  emailResponsavel: z.union([z.email(), z.literal("")]).optional(),
+  cep: txt(10), endereco: txt(200), cidade: txt(80), uf: txt(2), inicioContrato: txt(10), observacoes: txt(1000),
+});
+// Logo da conta: o navegador já reduz para até 512 px. Só imagens raster (SVG fica de fora por segurança).
+const Logo = z.union([z.string().max(700_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, "Logo inválido"), z.null()]);
+
 const slugify = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 const camposUsuario = { id: true, email: true, nome: true, papel: true, empresaId: true, papelEmpresa: true, ativo: true, ultimoAcesso: true, criadoEm: true };
 
@@ -94,7 +105,7 @@ export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?:
   app.get("/api/eu", { preHandler: exigeLogin }, async (req) => {
     const empresa = req.user.empresaId ? await coreDb.empresa.findUnique({ where: { id: req.user.empresaId } }) : null;
     const u = await coreDb.usuario.findUnique({ where: { id: req.user.id }, select: { tema: true, email: true } });
-    return { ...req.user, ...u, empresa: empresa && { id: empresa.id, nome: empresa.nome }, ...(opcoes.extrasEu?.() ?? {}) };
+    return { ...req.user, ...u, empresa: empresa && { id: empresa.id, nome: empresa.nome, logo: empresa.logo }, ...(opcoes.extrasEu?.() ?? {}) };
   });
 
   app.patch("/api/eu", { preHandler: exigeLogin }, async (req) => {
@@ -131,14 +142,17 @@ export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?:
 
   // --- Empresas (clientes) ---
   app.get("/api/empresas", { preHandler: exigeLogin }, async (req) =>
-    coreDb.empresa.findMany({ where: ehEquipe(req.user) ? {} : { id: req.user.empresaId ?? "__" }, orderBy: { nome: "asc" } }),
+    coreDb.empresa.findMany({ where: ehEquipe(req.user) ? {} : { id: req.user.empresaId ?? "__" }, omit: { logo: true }, orderBy: { nome: "asc" } }),
   );
 
   app.get("/api/empresas/:id", { preHandler: exigeLogin }, async (req, rep) => {
     const { id } = req.params as { id: string };
     if (!ehEquipe(req.user) && req.user.empresaId !== id) return rep.code(404).send({ erro: "Cliente não encontrado" });
     const e = await coreDb.empresa.findUnique({ where: { id } });
-    return e ?? rep.code(404).send({ erro: "Cliente não encontrado" });
+    if (!e) return rep.code(404).send({ erro: "Cliente não encontrado" });
+    // Nome do plano contratado: o cliente não lê a lista de planos, então vai junto.
+    const plano = await coreDb.plano.findUnique({ where: { slug: e.plano }, select: { nome: true } });
+    return { ...e, planoNome: plano?.nome ?? e.plano };
   });
 
   app.post("/api/empresas", { preHandler: exige("admin") }, async (req, rep) => {
@@ -148,18 +162,28 @@ export async function registrarContas(app: FastifyInstance, opcoes: { extrasEu?:
     return coreDb.empresa.create({ data: { ...d, slug } });
   });
 
-  // Equipe admin+ altera tudo; o dono do cliente altera a linha editorial, o site e a aprovação.
+  // Equipe admin+ altera tudo; o dono do cliente altera nome, cadastro, logo, linha editorial, site e aprovação.
+  // Plano e ativação ficam só com a equipe.
   app.patch("/api/empresas/:id", { preHandler: exigeLogin }, async (req, rep) => {
     const { id } = req.params as { id: string };
     const ehDono = req.user.papel === "cliente" && req.user.papelEmpresa === "dono" && req.user.empresaId === id;
     if (!temNivel(req.user, "admin") && !ehDono) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
-    const base = z.object({ site: z.string().optional(), aprovacao: z.enum(["revisar", "direto"]).optional(), linhaEditorial: Linha.optional() });
+    const base = z.object({
+      site: z.string().optional(), aprovacao: z.enum(["revisar", "direto"]).optional(), linhaEditorial: Linha.optional(),
+      nome: z.string().trim().min(2).max(120).optional(), cadastro: Cadastro.optional(), logo: Logo.optional(),
+    });
     const d = temNivel(req.user, "admin")
-      ? base.extend({ nome: z.string().min(2).optional(), plano: z.string().optional(), ativa: z.boolean().optional() }).parse(req.body)
+      ? base.extend({ plano: z.string().optional(), ativa: z.boolean().optional() }).parse(req.body)
       : base.parse(req.body);
     const planoNovo = (d as { plano?: string }).plano;
     if (planoNovo && !(await coreDb.plano.findUnique({ where: { slug: planoNovo } }))) return rep.code(400).send({ erro: "Plano não existe" });
-    return coreDb.empresa.update({ where: { id }, data: d });
+    // Início do contrato é dado da equipe: o dono não muda, mesmo mandando no corpo.
+    if (d.cadastro && !temNivel(req.user, "admin")) {
+      const atual = await coreDb.empresa.findUnique({ where: { id }, select: { cadastro: true } });
+      d.cadastro = { ...d.cadastro, inicioContrato: (atual?.cadastro as { inicioContrato?: string } | null)?.inicioContrato };
+    }
+    const { logo, ...resto } = d;
+    return coreDb.empresa.update({ where: { id }, data: { ...resto, ...(logo !== undefined ? { logo } : {}) }, omit: { logo: true } });
   });
 
   // --- Usuários ---
