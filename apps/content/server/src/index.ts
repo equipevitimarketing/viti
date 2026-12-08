@@ -31,6 +31,7 @@ import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { modoDemo } from "./gerar/claude.js";
 import { registrarSite } from "./rotasSite.js";
+import { registrarIntegracoes } from "./rotasIntegracoes.js";
 import { ERRO_CLIENTE, ehRoot, limparParaCliente, sessaoDaEquipe } from "./lib/sigilo.js";
 
 // O retorno do login das redes traz code e state na URL: o log guarda só o caminho.
@@ -148,11 +149,11 @@ async function decidirVideoModo(empresaId: string, linha: unknown, escolha: stri
   const padrao = (linha as { reels?: { modo?: string } } | null)?.reels?.modo;
   const modo = escolha && escolha !== "automatico" ? escolha : padrao && padrao !== "automatico" ? padrao : "automatico";
   if (modo === "gravado") return null;
-  if (modo === "clone" || modo === "narrado") return modo;
   const cfg = await db.configIA.findUnique({ where: { empresaId } });
   // Sem conexão de vídeo própria (nunca a de outra empresa), não há voz nem clone.
   if (!cfg?.heygenVozId || !(await credencialDaEmpresa(empresaId, cfg)).chave) return null;
   if (!cfg.heygenAvatarId) return "narrado";
+  if (modo === "clone" || modo === "narrado") return modo;
   if (fonte?.url || fonte?.titulo) return "clone";
   const ultimo = await db.producao.findFirst({ where: { empresaId, videoModo: { not: null } }, orderBy: { criadoEm: "desc" }, select: { videoModo: true } });
   return ultimo?.videoModo === "clone" ? "narrado" : "clone";
@@ -1238,6 +1239,7 @@ app.post("/api/marca/:empresaId/aprender", { preHandler: exigeLogin }, async (re
 });
 
 registrarSite(app, { pecaDoPedido, podeEditarMarca, marcaVisual });
+registrarIntegracoes(app, { podeEditarMarca });
 
 // --- Painel (build do React) ---
 const aqui = path.dirname(fileURLToPath(import.meta.url));
@@ -1254,6 +1256,7 @@ if (existsSync(web)) {
 
 // Escolhas de clone/voz de clientes sem conexão própria (de antes do isolamento) deixam de valer.
 const limpas = await limparEscolhasSemConexao().catch((e) => { app.log.error(e, "falha ao limpar escolhas de vídeo"); return 0; });
-if (limpas) app.log.info({ limpas }, "escolhas de vídeo sem conexão própria limpas");
+if (limpas < 0) app.log.warn({ slug: process.env.VITI_EMPRESA_SLUG || "vitimarketing" }, "empresa Viti não encontrada: limpeza de escolhas de vídeo não feita");
+else app.log.info({ limpas }, "escolhas de vídeo sem conexão própria limpas");
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });

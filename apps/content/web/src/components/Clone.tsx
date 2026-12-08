@@ -11,7 +11,7 @@ type Dados = { pronto: boolean; podeEditar: boolean; erro?: string; conexao: Con
 // Clone e voz desta empresa, em 3 passos: conexão própria, clone, voz. Só o root vê.
 // Isolamento: cada empresa usa só a própria conexão. Sem ela, o bloco mostra "não configurado" e os
 // vídeos com clone ou voz ficam indisponíveis para a empresa (nunca usam a conta de outra).
-export default function ConfigClone({ empresaId }: { empresaId: string }) {
+export default function ConfigClone({ empresaId, aoMudar }: { empresaId: string; aoMudar?: () => void }) {
   const [d, setD] = useState<Dados | null>(null)
   const [msg, setMsg] = useState('')
   const [chave, setChave] = useState('')
@@ -28,7 +28,7 @@ export default function ConfigClone({ empresaId }: { empresaId: string }) {
     setD({ ...d, escolha }); setMsg('')
     try {
       const r = await api<{ escolha: Escolha }>(`/api/heygen/${empresaId}`, { metodo: 'PUT', corpo: escolha })
-      setD((x) => x && { ...x, escolha: r.escolha }); setMsg('Salvo.')
+      setD((x) => x && { ...x, escolha: r.escolha }); setMsg('Salvo.'); aoMudar?.()
     } catch (x: any) { setD((y) => y && { ...y, escolha: antes }); setMsg(x.message) }
   }
   const escolherAvatar = (a: Avatar) => {
@@ -46,7 +46,7 @@ export default function ConfigClone({ empresaId }: { empresaId: string }) {
       await api(`/api/heygen/${empresaId}/chave`, { metodo: 'PUT', corpo: { chave: valor } })
       setChave(''); setTrocando(false)
       setMsg(valor ? 'Conta conectada. Escolha o clone e a voz.' : 'Conta desconectada.')
-      await carregar()
+      await carregar(); aoMudar?.()
     } catch (x: any) { setMsg(x.message) }
     finally { setTestando(false) }
   }

@@ -12,11 +12,10 @@ import PadraoCarrossel from '../components/PadraoCarrossel'
 
 // Telas só do root: carregadas à parte, para não irem no pacote que o cliente baixa.
 const ConfigIA = lazy(() => import('../components/ConfigIA'))
-const ConfigClone = lazy(() => import('../components/Clone'))
 
 const PASSOS = [
   { n: 1, nome: 'Dados e aprovação', dica: 'Site do cliente e como as peças são liberadas' },
-  { n: 2, nome: 'Redes', dica: 'Marque os canais e conecte cada um sem sair daqui' },
+  { n: 2, nome: 'Redes e integrações', dica: 'Conecte redes, site e vídeo. O que estiver conectado aparece para publicar na produção' },
   { n: 3, nome: 'Linha editorial', dica: 'Tom de voz, público, pilares e CTA de sempre' },
   { n: 4, nome: 'Identidade da marca', dica: 'Padrão de carrossel, documentos, logo, fotos e referências da marca' },
   { n: 5, nome: 'Configuração avançada', dica: 'Ajustes internos da produção. Visível só para o root da Viti', soRoot: true },
@@ -68,7 +67,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       </div>
       <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(proximo(1) ?? 1)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
-    2: <><Redes empresaId={id} />{eu.papel === 'root' && <Suspense fallback={null}><ConfigClone empresaId={id} /></Suspense>}<div className="acoes">{continuar(2)}</div></>,
+    2: <><Redes empresaId={id} eRoot={eu.papel === 'root'} /><div className="acoes">{continuar(2)}</div></>,
     3: <>
       <label className="campo">Tom de voz<CampoTexto rows={2} valor={l.tom ?? ''} aoMudar={(v) => setL('tom', v)} placeholder="Ex.: técnico e direto, sem juridiquês, primeira pessoa do plural" /></label>
       <label className="campo">Público de sempre<CampoTexto rows={2} valor={l.publico ?? ''} aoMudar={(v) => setL('publico', v)} /></label>
