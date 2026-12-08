@@ -3,13 +3,18 @@ import { api } from '../api'
 
 type Avatar = { id: string; nome: string; tipo: string; foto: string | null; vozPadrao: string | null; status: string | null }
 type Voz = { id: string; nome: string; idioma: string | null; status: string | null }
-type Dados = { pronto: boolean; podeEditar: boolean; erro?: string; escolha: { avatarId: string | null; avatarNome: string | null; vozId: string | null; vozNome: string | null }; avatares: Avatar[]; vozes: Voz[] }
+type Conexao = { origem: 'cliente' | 'viti' | null; conta: string | null }
+type Dados = { pronto: boolean; podeEditar: boolean; erro?: string; conexao?: Conexao; escolha: { avatarId: string | null; avatarNome: string | null; vozId: string | null; vozNome: string | null }; avatares: Avatar[]; vozes: Voz[] }
 
-// Clone (avatar) e voz do HeyGen usados nos vídeos de opinião e narrados deste cliente.
+// Conexão do HeyGen (chave da API do cliente ou conta da Viti), clone e voz usados nos vídeos deste cliente. Só o root vê.
 export default function ConfigClone({ empresaId }: { empresaId: string }) {
   const [d, setD] = useState<Dados | null>(null)
   const [msg, setMsg] = useState('')
-  useEffect(() => { api<Dados>(`/api/heygen/${empresaId}`).then(setD).catch((e) => setMsg(e.message)) }, [empresaId])
+  const [chave, setChave] = useState('')
+  const [trocando, setTrocando] = useState(false)
+  const [testando, setTestando] = useState(false)
+  const carregar = () => api<Dados>(`/api/heygen/${empresaId}`).then(setD).catch((e) => setMsg(e.message))
+  useEffect(() => { carregar() }, [empresaId])
   if (!d) return msg ? <div className="cartao peca"><p className="erro-msg">{msg}</p></div> : null
 
   const salvar = async (escolha: Dados['escolha']) => {
@@ -22,11 +27,46 @@ export default function ConfigClone({ empresaId }: { empresaId: string }) {
     salvar({ ...d.escolha, avatarId: a.id, avatarNome: a.nome, ...(voz ? { vozId: voz.id, vozNome: voz.nome } : a.vozPadrao && !d.escolha.vozId ? { vozId: a.vozPadrao, vozNome: 'voz padrão do clone' } : {}) })
   }
 
+  const c = d.conexao
+  const conectar = async (valor: string | null) => {
+    if (valor === null && !confirm('Voltar para a conta da Viti? O clone e a voz escolhidos serão limpos.')) return
+    setTestando(true); setMsg('')
+    try {
+      await api(`/api/heygen/${empresaId}/chave`, { metodo: 'PUT', corpo: { chave: valor } })
+      setChave(''); setTrocando(false)
+      setMsg(valor ? 'Chave conectada. Escolha o clone e a voz abaixo.' : 'Voltou para a conta da Viti.')
+      await carregar()
+    } catch (x: any) { setMsg(x.message) }
+    finally { setTestando(false) }
+  }
   return (
     <div className="cartao peca identidade">
-      <div className="peca-topo"><h2>Clone e voz (HeyGen)</h2>{msg && <span className="rotulo">{msg}</span>}</div>
-      <p className="sub" style={{ fontSize: 14 }}>Usados nos vídeos “Opinião com o meu clone” e “Narrado com motion”. A lista vem da conta HeyGen da Viti.</p>
-      {!d.pronto && <p className="sub" style={{ fontSize: 14 }}>A chave da API do HeyGen ainda não foi instalada no servidor. Depois de instalada, os clones e as vozes aparecem aqui.</p>}
+      <div className="peca-topo"><h2>Clone e voz</h2>{msg && <span className="rotulo">{msg}</span>}</div>
+      <p className="sub" style={{ fontSize: 14 }}>Usados nos vídeos “Opinião com o clone” e “Narrado com motion”. Só o root da Viti vê este bloco; o cliente não vê o nome do fornecedor.</p>
+      <div className="heygen-conexao">
+        <div>
+          <div className="rotulo">Conta do HeyGen</div>
+          <strong>{c?.origem === 'cliente' ? `Conta do cliente${c.conta ? ` · ${c.conta}` : ''}` : c?.origem === 'viti' ? 'Conta da Viti (padrão)' : 'Nenhuma conta conectada'}</strong>
+          <small className="sub">{c?.origem === 'cliente' ? 'Vídeos deste cliente usam os créditos e os clones da conta dele.' : 'Para usar o clone e os créditos da conta do próprio cliente, cole a chave da API dele.'}</small>
+        </div>
+        {!trocando && <div className="acoes">
+          <button type="button" className="btn" onClick={() => { setTrocando(true); setMsg('') }}>{c?.origem === 'cliente' ? 'Trocar a chave' : 'Conectar a chave do cliente'}</button>
+          {c?.origem === 'cliente' && <button type="button" className="btn" onClick={() => conectar(null)}>Voltar para a conta da Viti</button>}
+        </div>}
+      </div>
+      {trocando && (
+        <form className="heygen-chave" onSubmit={(ev) => { ev.preventDefault(); conectar(chave) }}>
+          <label className="campo">Chave da API do HeyGen
+            <input type="password" autoComplete="off" spellCheck={false} value={chave} onChange={(ev) => setChave(ev.target.value)} placeholder="Cole a chave aqui" />
+            <small className="sub">No HeyGen: Settings, API, copiar a chave. Ela é testada na hora, guardada cifrada e não aparece de novo em nenhuma tela. Trocar de conta limpa o clone e a voz escolhidos.</small>
+          </label>
+          <div className="acoes">
+            <button className="btn primario" disabled={testando || chave.trim().length < 10}>{testando ? 'Testando…' : 'Testar e conectar'}</button>
+            <button type="button" className="btn" onClick={() => { setTrocando(false); setChave('') }}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {!d.pronto && <p className="sub" style={{ fontSize: 14 }}>Conecte uma conta para os clones e as vozes aparecerem aqui.</p>}
       {d.erro && <p className="erro-msg">{d.erro}</p>}
       {d.pronto && <>
         <div className="rotulo">Clone {d.escolha.avatarNome && <>· escolhido: <strong>{d.escolha.avatarNome}</strong></>}</div>

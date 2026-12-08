@@ -420,12 +420,12 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .chip-slide.on { background: rgba(232,17,43,.14); border-color: var(--vermelho); color: var(--texto); }
 .chip-slide.todos.on { background: var(--texto); color: var(--fundo); border-color: var(--texto); }
 .modelos-carrossel { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-.modelo-op { display: grid; gap: 6px; text-align: left; padding: 14px; border: 1px solid var(--linha); border-radius: 14px; background: var(--fundo-2); color: var(--texto-2); cursor: pointer; transition: border-color .3s ease, transform .3s cubic-bezier(.2,.7,.2,1); }
+.modelo-op { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; text-align: left; padding: 14px; border: 1px solid var(--linha); border-radius: 14px; background: var(--fundo-2); color: var(--texto-2); cursor: pointer; transition: border-color .3s ease, transform .3s cubic-bezier(.2,.7,.2,1); }
 .modelo-op:hover { border-color: var(--linha-forte); transform: translateY(-1px); }
 .modelo-op.on { border-color: var(--vermelho); box-shadow: inset 0 0 0 1px var(--vermelho); color: var(--texto); }
 .modelo-op strong { color: var(--texto); font-size: 15px; }
 .modelo-op span { font-size: 12.5px; line-height: 1.45; }
-.modelo-prev { display: flex; gap: 6px; margin-bottom: 6px; }
+.modelo-prev { display: flex; gap: 6px; margin-bottom: 6px; width: 100%; min-width: 0; overflow: hidden; }
 .grade-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .modelo-op.auto { margin-bottom: 2px; }
 
@@ -457,3 +457,7 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .site-assistente .grade-2 { align-items: start; }
 .site-passo.feito { padding: 12px 16px; }
 .site-passo.feito .passo-n { background: var(--ok); border-color: var(--ok); color: #0b0c0f; }
+.heygen-conexao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--linha); border-radius: 12px; background: var(--fundo-2); margin-bottom: 12px; }
+.heygen-conexao > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.heygen-conexao strong { color: var(--texto); font-size: 15px; overflow-wrap: anywhere; }
+.heygen-chave { display: grid; gap: 8px; margin-bottom: 12px; }

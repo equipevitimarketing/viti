@@ -115,11 +115,14 @@ model ConfigIA {
   modeloTexto  String?
   modeloMarca  String?
   modeloVideo  String?
-  // Clone e voz do HeyGen do dono do perfil (ids não são segredo; a chave fica no .env)
+  // Clone e voz do HeyGen do dono do perfil (ids não são segredo)
   heygenAvatarId   String?
   heygenAvatarNome String?
   heygenVozId      String?
   heygenVozNome    String?
+  // Chave da API do HeyGen do próprio cliente, cifrada (AES-GCM). Sem ela, usa a da Viti (.env).
+  heygenChave      String?  @db.Text
+  heygenConta      String?
   atualizadoEm DateTime @updatedAt
 }
 

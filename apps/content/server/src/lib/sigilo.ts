@@ -10,7 +10,7 @@ const ETAPA_CLIENTE = "Em produção";
 // Campos que levam texto de operação (não conteúdo da peça) e o que o cliente vê no lugar.
 const TEXTO_OPERACAO: Record<string, string> = { erro: ERRO_CLIENTE, etapa: ETAPA_CLIENTE, aviso: "", mensagem: ERRO_CLIENTE };
 // Campos que só a equipe vê.
-const SO_EQUIPE = new Set(["avisos", "heygenId", "modeloTexto", "modeloMarca", "modeloVideo", "heygenAvatarId", "heygenAvatarNome", "heygenVozId", "heygenVozNome"]);
+const SO_EQUIPE = new Set(["avisos", "heygenId", "modeloTexto", "modeloMarca", "modeloVideo", "heygenAvatarId", "heygenAvatarNome", "heygenVozId", "heygenVozNome", "heygenChave", "heygenConta"]);
 
 const ehObjetoSimples = (v: unknown): v is Record<string, unknown> => {
   if (!v || typeof v !== "object") return false;
