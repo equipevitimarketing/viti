@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ErroApi } from '../api'
 import { CampoTexto } from './Microfone'
+import { ListaLonga, TextoLongo } from './TextoLongo'
 
 type Material = { id: string; papel: string; nome: string; mime: string; tamanho: number; arquivo: string | null }
 type Guia = {
@@ -118,23 +119,41 @@ export default function Marca({ empresaId }: { empresaId: string }) {
       {g && !aprendendo && (
         <div className="guia">
           <div className="rotulo">O que aprendemos da marca</div>
-          <p><strong>{g.resumo}</strong></p>
+          <TextoLongo texto={g.resumo} linhas={3} className="guia-resumo" />
           <div className="guia-grade">
-            <div><div className="rotulo">Tom de voz</div><p>{g.tomDeVoz}</p></div>
-            <div><div className="rotulo">Público</div><p>{g.publico}</p></div>
-            <div><div className="rotulo">Estrutura dos textos</div><p>{g.estruturaDosTextos}</p></div>
-            <div><div className="rotulo">Estilo visual</div><p>{g.estiloVisual}</p><p className="sub" style={{ fontSize: 13 }}>Tipografia: {g.tipografia} · Fundo: {g.fundoPreferido}</p></div>
+            {([['Tom de voz', g.tomDeVoz], ['Público', g.publico], ['Estrutura dos textos', g.estruturaDosTextos], ['Estilo visual', g.estiloVisual]] as const).map(([t, v]) => v && (
+              <section key={t} className="guia-cartao">
+                <div className="rotulo">{t}</div>
+                <TextoLongo texto={v} linhas={6} />
+                {t === 'Estilo visual' && (g.tipografia || g.fundoPreferido) && (
+                  <div className="guia-meta">
+                    {g.tipografia && <span><small>Tipografia</small>{g.tipografia}</span>}
+                    {g.fundoPreferido && <span><small>Fundo</small>{g.fundoPreferido}</span>}
+                  </div>
+                )}
+              </section>
+            ))}
           </div>
           {g.cores.length > 0 && <div className="cores">{g.cores.map((c) => (
             <span key={c.hex + c.nome} className="cor"><i style={{ background: c.hex, outline: c.hex.toLowerCase() === g.corDestaque.toLowerCase() ? '2px solid var(--texto)' : undefined }} />{c.nome} <small>{c.hex}</small></span>
           ))}</div>}
-          <div className="guia-grade">
-            {g.vocabularioUsar.length > 0 && <div><div className="rotulo">Usa</div><p>{g.vocabularioUsar.join(' · ')}</p></div>}
-            {g.vocabularioEvitar.length > 0 && <div><div className="rotulo">Evita</div><p>{g.vocabularioEvitar.join(' · ')}</p></div>}
-          </div>
-          {g.frasesExemplo.length > 0 && <><div className="rotulo">Frases da marca</div><ul>{g.frasesExemplo.map((f) => <li key={f}>“{f}”</li>)}</ul></>}
-          {g.regras.length > 0 && <><div className="rotulo">Regras</div><ul>{g.regras.map((r) => <li key={r}>{r}</li>)}</ul></>}
-          {g.lacunas && <p className="sub" style={{ fontSize: 13 }}>Faltou no material: {g.lacunas}</p>}
+          {(g.vocabularioUsar.length > 0 || g.vocabularioEvitar.length > 0) && (
+            <div className="guia-grade">
+              {g.vocabularioUsar.length > 0 && <section className="guia-cartao"><div className="rotulo">Palavras que usa</div>
+                <ListaLonga itens={g.vocabularioUsar} mostrar={10} className="etiquetas" item={(x) => <li key={x}>{x}</li>} /></section>}
+              {g.vocabularioEvitar.length > 0 && <section className="guia-cartao"><div className="rotulo">Palavras que evita</div>
+                <ListaLonga itens={g.vocabularioEvitar} mostrar={10} className="etiquetas evitar" item={(x) => <li key={x}>{x}</li>} /></section>}
+            </div>
+          )}
+          {(g.frasesExemplo.length > 0 || g.regras.length > 0) && (
+            <div className="guia-grade">
+              {g.frasesExemplo.length > 0 && <section className="guia-cartao"><div className="rotulo">Frases da marca</div>
+                <ListaLonga itens={g.frasesExemplo} mostrar={3} className="guia-lista" item={(f) => <li key={f}>“{f}”</li>} /></section>}
+              {g.regras.length > 0 && <section className="guia-cartao"><div className="rotulo">Regras</div>
+                <ListaLonga itens={g.regras} mostrar={4} className="guia-lista" item={(r) => <li key={r}>{r}</li>} /></section>}
+            </div>
+          )}
+          {g.lacunas && <div className="guia-lacunas"><div className="rotulo">Faltou no material</div><TextoLongo texto={g.lacunas} linhas={2} /></div>}
         </div>
       )}
     </div>

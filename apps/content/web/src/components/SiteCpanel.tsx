@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { IconeRede } from './IconeRede'
 import { gravarRascunho, lerRascunho } from '../lib/rascunho'
+import { confirmar } from './Confirmar'
 
 // Configuração do site do cliente para publicar artigos pelo cPanel.
 // Três passos curtos: 1) acesso (site, servidor, usuário e chave de API), 2) o que a plataforma encontrou, 3) pronto.
@@ -73,7 +74,10 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
     } catch (x: any) { setErro(x.message) } finally { setOcupado('') }
   }
   const desconectar = async () => {
-    if (!confirm('Desconectar o site? A chave do cPanel é apagada daqui e os artigos param de ser publicados até conectar de novo. Nada muda no site.')) return
+    if (!(await confirmar({
+      eyebrow: 'Site', titulo: 'Desconectar o site?', tom: 'perigo', botao: 'Desconectar',
+      topicos: ['A chave de acesso ao cPanel é apagada daqui.', 'Os artigos param de ser publicados até conectar de novo.', <><strong>Nada muda no site:</strong> as páginas já publicadas continuam no ar.</>],
+    }))) return
     await api(`/api/site/${empresaId}`, { metodo: 'DELETE' }); setMsg(''); carregar()
   }
 

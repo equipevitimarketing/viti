@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { confirmar } from '../components/Confirmar'
 
 type Plano = { slug: string; nome: string; precoCentavos: number; producoesMes: number; usuarios: number; ativo: boolean }
 type Conta = {
@@ -51,7 +52,7 @@ export default function Contas({ podeGerir, aoEntrar }: { podeGerir: boolean; ao
 
       <input type="text" placeholder="Buscar conta" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ maxWidth: 320, marginBottom: 12 }} />
       {erro && <div className="erro-msg" style={{ marginBottom: 12 }}>{erro}</div>}
-      <table className="tabela" style={{ marginBottom: 32 }}>
+      <div className="tabela-rolagem" style={{ marginBottom: 32 }}><table className="tabela">
         <thead><tr><th>Conta</th><th>Plano</th><th className="some">Uso no mês</th><th className="some">Usuários</th><th className="some">Última produção</th><th>Situação</th><th></th></tr></thead>
         <tbody>
           {lista.map((c) => {
@@ -72,14 +73,14 @@ export default function Contas({ podeGerir, aoEntrar }: { podeGerir: boolean; ao
                 <td className="some" style={{ color: 'var(--texto-2)' }}>{c.ultimaProducao ? new Date(c.ultimaProducao).toLocaleDateString('pt-BR') : 'nenhuma'}</td>
                 <td>{podeGerir
                   ? <button className={`chip ${c.ativa ? 'aprovada' : 'erro'}`} style={{ cursor: 'pointer', background: 'none' }} title={c.ativa ? 'Clique para suspender' : 'Clique para reativar'}
-                      onClick={() => (c.ativa ? confirm(`Suspender ${c.nome}? Os usuários dela perdem o acesso até reativar.`) : true) && mudar(c.id, { ativa: !c.ativa })}>{c.ativa ? 'Ativa' : 'Suspensa'}</button>
+                      onClick={async () => (c.ativa ? await confirmar({ eyebrow: 'Contas', titulo: `Suspender ${c.nome}?`, topicos: ['Os usuários desta conta perdem o acesso até reativar.', 'Nada é apagado: produções e configurações ficam guardadas.'], botao: 'Suspender conta', tom: 'perigo' }) : true) && mudar(c.id, { ativa: !c.ativa })}>{c.ativa ? 'Ativa' : 'Suspensa'}</button>
                   : <span className={`chip ${c.ativa ? 'aprovada' : 'erro'}`}>{c.ativa ? 'Ativa' : 'Suspensa'}</span>}</td>
                 <td style={{ textAlign: 'right' }}>{c.ativa && <button className="btn pequeno" onClick={() => aoEntrar({ id: c.id, nome: c.nome })}>Entrar na conta</button>}</td>
               </tr>
             )
           })}
         </tbody>
-      </table>
+      </table></div>
 
       {podeGerir && (
         <form className="cartao" onSubmit={criar} style={{ display: 'grid', gap: 12, maxWidth: 560 }}>

@@ -3,6 +3,7 @@ import { api } from '../api'
 import { Avatar, IconeRede } from './IconeRede'
 import SiteCpanel from './SiteCpanel'
 import { gravarRascunho, lerRascunho } from '../lib/rascunho'
+import { confirmar } from './Confirmar'
 
 export type RedeCfg = {
   id: string; nome: string; campo: string; conexao: string | null; nomeConexao: string | null; conexaoDisponivel: boolean
@@ -76,7 +77,13 @@ export default function Redes({ empresaId, aoSalvar }: { empresaId: string; aoSa
   }
   const desconectar = async (r: RedeCfg) => {
     const juntas = d.redes.filter((x) => x.conexao === r.conexao && x.status === 'conectada').map((x) => x.nome)
-    if (!confirm(`Desconectar ${r.nomeConexao}? ${juntas.length > 1 ? `${juntas.join(' e ')} usam a mesma conexão e as duas param de publicar.` : 'As publicações nesta rede param até conectar de novo.'}`)) return
+    if (!(await confirmar({
+      eyebrow: 'Redes', titulo: `Desconectar ${r.nomeConexao}?`, tom: 'perigo', botao: 'Desconectar',
+      topicos: [
+        juntas.length > 1 ? <><strong>{juntas.join(' e ')}</strong> usam a mesma conexão e as duas param de publicar.</> : 'As publicações nesta rede param até conectar de novo.',
+        'Nada é apagado da sua conta na rede. Dá para conectar de novo quando quiser.',
+      ],
+    }))) return
     await api(`/api/redes/${empresaId}/conexao/${r.conexao}`, { metodo: 'DELETE' }); carregar()
   }
   const ativas = d.redes.filter((r) => r.ativa)

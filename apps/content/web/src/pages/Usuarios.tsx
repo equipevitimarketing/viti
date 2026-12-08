@@ -43,7 +43,7 @@ export default function Usuarios({ meuPapel, meuId, empresaId, embutido }: { meu
         <p className="sub">Root gerencia todos. Admin cuida de clientes, aprovações e editores. Editor acompanha e ajusta as produções.</p></div></div>}
       {embutido && <h2 style={{ margin: '8px 0 16px' }}>Usuários do cliente</h2>}
       {erro && <p className="erro-msg">{erro}</p>}
-      <table className="tabela" style={{ marginBottom: 24 }}>
+      <div className="tabela-rolagem" style={{ marginBottom: 24 }}><table className="tabela">
         <thead><tr><th>Nome</th><th className="some">E-mail</th><th>Perfil</th><th className="some">Último acesso</th><th></th></tr></thead>
         <tbody>
           {lista.length === 0 && <tr><td colSpan={5} style={{ color: 'var(--texto-3)' }}>Ninguém ainda.</td></tr>}
@@ -59,7 +59,7 @@ export default function Usuarios({ meuPapel, meuId, empresaId, embutido }: { meu
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <form className="cartao" onSubmit={criar} style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
         <h2>{empresaId ? 'Novo usuário do cliente' : 'Novo usuário da equipe'}</h2>
         <input type="text" placeholder="Nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} required />

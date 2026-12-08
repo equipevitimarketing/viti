@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, NOME_REDE, NOME_STATUS } from '../api'
+import Reagendar, { motivoSemReagendar, salvarAgenda } from '../components/Reagendar'
 
 type PecaResumo = { id: string; tipo: string; rede: string | null; status: string }
 type Item = {
@@ -43,6 +44,15 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
   const [itens, setItens] = useState<Item[]>([])
   const [dia, setDia] = useState<Date | null>(null)
   const ir = useNavigate()
+  const [arrastando, setArrastando] = useState<string | null>(null)
+  const [alvo, setAlvo] = useState<string | null>(null)
+  const [reag, setReag] = useState<{ p: Item; inicial?: Date; aviso?: string } | null>(null)
+  const [aviso, setAviso] = useState<{ texto: string; erro?: boolean; desfazer?: () => void } | null>(null)
+  const tempoAviso = useRef<number | undefined>(undefined)
+  const avisar = useCallback((a: typeof aviso) => {
+    window.clearTimeout(tempoAviso.current); setAviso(a)
+    if (a) tempoAviso.current = window.setTimeout(() => setAviso(null), 7000)
+  }, [])
 
   // Grade de 6 semanas começando na segunda-feira, como a agenda do Google.
   const dias = useMemo(() => {
@@ -50,11 +60,40 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
     return Array.from({ length: 42 }, (_, i) => { const d = new Date(ini); d.setDate(ini.getDate() + i); return d })
   }, [mes])
 
-  useEffect(() => {
+  const carregar = useCallback(() => {
     const de = dias[0], ate = new Date(dias[41]); ate.setDate(ate.getDate() + 1)
     const q = new URLSearchParams({ de: de.toISOString(), ate: ate.toISOString(), ...(empresaId ? { empresaId } : {}) })
-    api<Item[]>(`/api/producoes?${q}`).then(setItens)
+    return api<Item[]>(`/api/producoes?${q}`).then(setItens)
   }, [dias, empresaId])
+  useEffect(() => { carregar() }, [carregar])
+
+  const quando = (d: Date) => d.toLocaleString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const trocarData = (id: string, agendadaPara: string | null) => setItens((l) => l.map((x) => (x.id === id ? { ...x, agendadaPara } : x)))
+
+  // Move para outro dia mantendo o horário. Horário que já passou abre a janela para escolher outro.
+  const mover = async (p: Item, d: Date) => {
+    const antes = dataDe(p)
+    const nova = new Date(d); nova.setHours(antes.getHours(), antes.getMinutes(), 0, 0)
+    if (chave(nova) === chave(antes)) return
+    if (nova.getTime() < Date.now()) {
+      const sugestao = new Date(); sugestao.setHours(sugestao.getHours() + 1, 0, 0, 0)
+      return setReag({ p, inicial: chave(sugestao) === chave(d) ? sugestao : nova, aviso: `Às ${hora(antes)} de hoje já passou. Escolha outro horário.` })
+    }
+    const original = p.agendadaPara
+    trocarData(p.id, nova.toISOString())
+    try {
+      const r = await salvarAgenda(p.id, nova)
+      trocarData(p.id, r.agendadaPara)
+      avisar({
+        texto: `Movida para ${quando(nova)}.`,
+        desfazer: async () => {
+          avisar(null); trocarData(p.id, original)
+          try { await salvarAgenda(p.id, original ? new Date(original) : null) } catch (x: any) { avisar({ texto: x.message, erro: true }); carregar() }
+        },
+      })
+    } catch (x: any) { trocarData(p.id, original); avisar({ texto: x.message, erro: true }) }
+  }
+  const itemArrastado = arrastando ? itens.find((x) => x.id === arrastando) : undefined
 
   const porDia = useMemo(() => {
     const m: Record<string, Item[]> = {}
@@ -71,7 +110,7 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
     <>
       <div className="topo">
         <div><div className="eyebrow">Cronograma</div><h1>Agenda de produções</h1>
-          <p className="sub">Clique num dia para ver o que está programado ou cadastrar uma produção.</p></div>
+          <p className="sub">Clique num dia para ver o que está programado ou cadastrar uma produção. Para mudar a data, arraste a produção para outro dia ou use "Alterar data".</p></div>
       </div>
 
       <div className="cal-topo">
@@ -85,17 +124,31 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
         {SEMANA.map((s) => <div key={s} className="cal-sem">{s}</div>)}
         {dias.map((d) => {
           const lista = porDia[chave(d)] ?? []
-          const cls = `cal-dia${d.getMonth() !== mes.getMonth() ? ' fora' : ''}${chave(d) === chave(hoje) ? ' hoje' : ''}`
+          const k = chave(d)
+          const aceita = !!itemArrastado && k >= chave(hoje)
+          const cls = `cal-dia${d.getMonth() !== mes.getMonth() ? ' fora' : ''}${k === chave(hoje) ? ' hoje' : ''}${alvo === k && aceita ? ' alvo' : ''}${itemArrastado && !aceita ? ' bloqueado' : ''}`
           return (
-            <button key={chave(d)} className={cls} onClick={() => setDia(d)} aria-label={d.toLocaleDateString('pt-BR', { dateStyle: 'full' })}>
+            <div key={k} className={cls} role="button" tabIndex={0} onClick={() => setDia(d)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDia(d) } }}
+              aria-label={d.toLocaleDateString('pt-BR', { dateStyle: 'full' })}
+              onDragOver={(e) => { if (!aceita) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (alvo !== k) setAlvo(k) }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setAlvo((a) => (a === k ? null : a)) }}
+              onDrop={(e) => { e.preventDefault(); setAlvo(null); setArrastando(null); if (aceita && itemArrastado) mover(itemArrastado, d) }}>
               <span className="num">{d.getDate()}</span>
-              {lista.slice(0, 3).map((p) => (
-                <span key={p.id} className={`cal-ev ${p.status}`} title={p.titulo || p.tema}>
-                  {hora(dataDe(p))} {verCliente ? `${p.empresaNome} · ` : ''}{p.titulo || p.tema}
-                </span>
-              ))}
+              {lista.slice(0, 3).map((p) => {
+                const trava = motivoSemReagendar(p)
+                return (
+                  <span key={p.id} className={`cal-ev ${p.status}${arrastando === p.id ? ' arrastando' : ''}`}
+                    title={`${p.titulo || p.tema}${trava ? `\n${trava}` : '\nArraste para outro dia para mudar a data.'}`}
+                    draggable={!trava}
+                    onDragStart={(e) => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'move'; setArrastando(p.id) }}
+                    onDragEnd={() => { setArrastando(null); setAlvo(null) }}>
+                    {hora(dataDe(p))} {verCliente ? `${p.empresaNome} · ` : ''}{p.titulo || p.tema}
+                  </span>
+                )
+              })}
               {lista.length > 3 && <span className="cal-mais">+{lista.length - 3} produções</span>}
-            </button>
+            </div>
           )
         })}
       </div>
@@ -163,7 +216,12 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
                       {p.pecas.length === 0 && <li><span className="sub">Nenhuma peça.</span></li>}
                     </ul>
                   </div>
-                  <div><Link to={`/producao/${p.id}`} className="btn">Abrir produção</Link></div>
+                  <div className="acoes-prod">
+                    <Link to={`/producao/${p.id}`} className="btn">Abrir produção</Link>
+                    {motivoSemReagendar(p)
+                      ? <span className="trava">{motivoSemReagendar(p)}</span>
+                      : <button type="button" className="btn" onClick={() => setReag({ p })}>Alterar data</button>}
+                  </div>
                 </div>
               )
             })}
@@ -176,6 +234,20 @@ export default function Cronograma({ empresaId, verCliente }: { empresaId?: stri
               </div>
             )}
           </aside>
+        </div>
+      )}
+
+      {reag && <Reagendar producao={reag.p} inicial={reag.inicial} aviso={reag.aviso} aoFechar={() => setReag(null)}
+        aoSalvar={(agendadaPara) => {
+          trocarData(reag.p.id, agendadaPara); setReag(null)
+          if (agendadaPara) { avisar({ texto: `Nova data: ${quando(new Date(agendadaPara))}.` }); if (dia) setDia(new Date(agendadaPara)) }
+        }} />}
+
+      {aviso && (
+        <div className={`aviso-flutuante${aviso.erro ? ' erro' : ''}`} role="status">
+          <span>{aviso.texto}</span>
+          {aviso.desfazer && <button type="button" onClick={aviso.desfazer}>Desfazer</button>}
+          <button type="button" aria-label="Fechar aviso" onClick={() => avisar(null)}>×</button>
         </div>
       )}
     </>

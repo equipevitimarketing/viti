@@ -29,6 +29,8 @@ async function carregarCliente(empresaId: string) {
 
 async function rodarEstrategia(producaoId: string) {
   const p = await db.producao.findUniqueOrThrow({ where: { id: producaoId }, include: { pecas: true } });
+  // Reagendada para mais tarde depois que esta tarefa saiu da espera: a tarefa nova cuida dela.
+  if (p.status === "agendada" && p.agendadaPara && p.agendadaPara.getTime() - Date.now() > 30_000) return;
   const cliente = await carregarCliente(p.empresaId);
   await db.producao.update({ where: { id: p.id }, data: { status: "gerando" } });
   let estrategia: Estrategia;
