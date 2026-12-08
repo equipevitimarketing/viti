@@ -1101,6 +1101,7 @@ if (existsSync(web)) {
 
 // Escolhas de clone/voz de clientes sem conexão própria (de antes do isolamento) deixam de valer.
 const limpas = await limparEscolhasSemConexao().catch((e) => { app.log.error(e, "falha ao limpar escolhas de vídeo"); return 0; });
-if (limpas) app.log.info({ limpas }, "escolhas de vídeo sem conexão própria limpas");
+if (limpas < 0) app.log.warn({ slug: process.env.VITI_EMPRESA_SLUG || "vitimarketing" }, "empresa Viti não encontrada: limpeza de escolhas de vídeo não feita");
+else app.log.info({ limpas }, "escolhas de vídeo sem conexão própria limpas");
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });
