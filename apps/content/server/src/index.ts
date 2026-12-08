@@ -15,7 +15,7 @@ import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa,
 import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
 import { paginasLinkedin, pdfDosSlides, publicarLinkedin, textoLinkedin } from "./lib/linkedin.js";
-import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook } from "./lib/meta.js";
+import { contaInstagram, contasMeta, lerSignedRequest, paginaMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook, renovarInstagram, type Via } from "./lib/meta.js";
 import { chaveDoCliente, conta as contaHeygen, heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
@@ -24,6 +24,7 @@ import { createWriteStream } from "node:fs";
 import type { Ajuste } from "./gerar/pedidos.js";
 import type { GuiaMarca } from "./gerar/esquemas.js";
 import { db } from "./lib/db.js";
+import { Prisma } from "./generated/prisma/client.js";
 import { filaGeracao, filaVideo } from "./lib/fila.js";
 import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
@@ -42,6 +43,10 @@ await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": [
 // Vídeo bruto pode ser grande; os outros tipos têm limite próprio checado na rota.
 const LIMITE_VIDEO = 500 * 1024 * 1024;
 await app.register(multipart, { limits: { fileSize: LIMITE_VIDEO, files: 10 } });
+// Os avisos da Meta (remoção do app e exclusão de dados) chegam como formulário (signed_request).
+app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 64 * 1024 }, (_req, corpo, pronto) => {
+  pronto(null, Object.fromEntries(new URLSearchParams(String(corpo))));
+});
 // Dado inválido vira 400 com mensagem curta, não 500.
 app.setErrorHandler((err, req, rep) => {
   if (err instanceof z.ZodError) return rep.code(400).send({ erro: "Dados inválidos: " + err.issues.map((i) => i.message).join("; ") });
@@ -332,8 +337,10 @@ app.get("/api/redes/:empresaId", { preHandler: exigeLogin }, async (req, rep) =>
       return {
         id, nome: REDES[id].nome, campo: REDES[id].campo, conexao, nomeConexao: conexao ? PROVEDORES[conexao].nome : null,
         conexaoDisponivel: conexao ? provedorPronto(conexao) : false,
+        // Instagram também conecta direto pelo login do Instagram (conta profissional sem Página do Facebook).
+        alternativa: id === "instagram" ? { id: "instagram", nome: "Instagram", disponivel: provedorPronto("instagram") } : null,
         ativa: r?.ativa ?? false, perfil: r?.perfil ?? "", status: conexao ? (r?.status ?? "nao_conectada") : null,
-        dados: r?.dados ?? null, conectadoEm: r?.conectadoEm ?? null, expiraEm: r?.expiraEm ?? null,
+        dados: dadosVisiveis(r?.dados, req.user), conectadoEm: r?.conectadoEm ?? null, expiraEm: r?.expiraEm ?? null,
       };
     }),
   };
@@ -362,34 +369,100 @@ const paginaRetorno = (ok: boolean, msg: string) => `<!doctype html><meta charse
 <script nonce="${NONCE_RETORNO}">var m={vitiRede:${ok ? "true" : "false"}};try{new BroadcastChannel("viti-redes").postMessage(m)}catch(e){};try{window.opener&&window.opener.postMessage(m,location.origin)}catch(e){};setTimeout(function(){window.close()},${ok ? 1200 : 4000})</script></body>`;
 const cspRetorno = `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${NONCE_RETORNO}'`;
 
-// Grava a conexão da Meta nas duas redes, mantendo a Página que cada uma já usava.
-async function salvarMeta(empresaId: string, m: Awaited<ReturnType<typeof contasMeta>>, novaConexao = true) {
-  const tokenCifrado = cifrar(JSON.stringify({ token: m.tokenUsuario, paginas: m.paginas.map(({ id, token, igId }) => ({ id, token, igId })) }));
+// --- Isolamento entre contas na Meta ---
+// Uma pessoa pode administrar Páginas de várias empresas (a equipe Viti, por exemplo). O login da Meta devolve todas.
+// Enquanto a Página da empresa não é confirmada, a lista fica visível só para quem conectou e para a equipe Viti.
+// Ao confirmar, a conta guarda só o token daquela Página: nada das outras Páginas, nem o token pessoal de quem conectou.
+type DadosMeta = {
+  paginas?: { id: string; nome: string; foto?: string | null; igId: string | null; igUser?: string | null; igFoto?: string | null }[];
+  paginaId?: string | null; confirmada?: boolean; modo?: "instagram"; conectadoPor?: string; contaExternaIds?: string[];
+};
+type SegredoMeta = { token?: string; paginas?: { id: string; token: string; igId: string | null }[] };
+const CAMPOS_INTERNOS = ["conectadoPor", "contaExternaIds"];
+function dadosVisiveis(dados: unknown, u: Sessao) {
+  if (!dados || typeof dados !== "object") return dados ?? null;
+  const d = { ...(dados as DadosMeta & Record<string, unknown>) };
+  const conectadoPorEle = d.conectadoPor === u.id;
+  for (const k of CAMPOS_INTERNOS) delete d[k];
+  if (d.paginas && d.confirmada === false && !conectadoPorEle && !ehEquipe(u)) return { ...d, paginas: [], paginaId: null, aguardandoEscolha: true };
+  return d;
+}
+const metaConfirmada = (d: DadosMeta | null | undefined) => !!d && (d.confirmada === true || (d.confirmada === undefined && (d.paginas?.length ?? 0) <= 1));
+
+// Grava a conexão da Meta nas duas redes. Com uma Página só, já fica confirmada.
+async function salvarMeta(empresaId: string, m: Awaited<ReturnType<typeof contasMeta>>, conectadoPor: string) {
   const paginas = m.paginas.map(({ token, ...x }) => x);
+  const unica = paginas.length === 1;
+  const segredo: SegredoMeta = unica
+    ? { paginas: m.paginas.map(({ id, token, igId }) => ({ id, token, igId })) }
+    : { token: m.tokenUsuario, paginas: m.paginas.map(({ id, token, igId }) => ({ id, token, igId })) };
+  const tokenCifrado = cifrar(JSON.stringify(segredo));
   for (const rede of ["instagram", "facebook"] as const) {
     const atual = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
-    const anterior = (atual?.dados as { paginaId?: string } | null)?.paginaId;
+    // Instagram conectado pelo login direto continua como está: para trocar, desconecte e conecte pelo Facebook.
+    if (rede === "instagram" && atual?.status === "conectada" && (atual.dados as DadosMeta | null)?.modo === "instagram") continue;
+    const anterior = (atual?.dados as DadosMeta | null)?.paginaId;
     const validas = rede === "instagram" ? paginas.filter((x) => x.igId) : paginas;
     const paginaId = validas.find((x) => x.id === anterior)?.id ?? validas[0]?.id ?? null;
-    const dados = { paginas, paginaId };
-    const tempo = novaConexao ? { expiraEm: m.expiraEm, conectadoEm: new Date() } : {};
+    const dados: DadosMeta = { paginas, paginaId, confirmada: unica, conectadoPor, contaExternaIds: [m.usuarioMetaId] };
+    const tempo = { expiraEm: unica ? null : m.expiraEm, conectadoEm: new Date() };
     await db.redeConta.upsert({
       where: { empresaId_rede: { empresaId, rede } },
-      create: { empresaId, rede, ativa: false, status: "conectada", dados, tokenCifrado, ...tempo },
-      update: { status: "conectada", dados, tokenCifrado, ...tempo },
+      create: { empresaId, rede, ativa: false, status: "conectada", dados: dados as object, tokenCifrado, ...tempo },
+      update: { status: "conectada", dados: dados as object, tokenCifrado, ...tempo },
     });
   }
 }
+
+// Confirma a Página desta empresa: guarda só o token dela e descarta as outras Páginas e o token pessoal.
+app.post("/api/redes/:empresaId/meta/confirmar", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const { paginaId } = z.object({ paginaId: z.string().min(1) }).parse(req.body);
+  const contas = await db.redeConta.findMany({ where: { empresaId, rede: { in: ["instagram", "facebook"] }, status: "conectada", tokenCifrado: { not: null } } });
+  const meta = contas.filter((c) => (c.dados as DadosMeta | null)?.modo !== "instagram");
+  if (!meta.length) return rep.code(404).send({ erro: "Facebook não conectado" });
+  const d0 = meta[0].dados as DadosMeta;
+  if (d0.confirmada === false && d0.conectadoPor !== req.user.id && !ehEquipe(req.user)) return rep.code(403).send({ erro: "A Página está sendo escolhida por quem fez a conexão." });
+  const seg = JSON.parse(decifrar(meta[0].tokenCifrado!)) as SegredoMeta;
+  const escolhida = seg.paginas?.find((x) => x.id === paginaId);
+  const publica = d0.paginas?.find((x) => x.id === paginaId);
+  if (!escolhida || !publica) return rep.code(404).send({ erro: "Página não encontrada nesta conexão" });
+  const tokenCifrado = cifrar(JSON.stringify({ paginas: [escolhida] } satisfies SegredoMeta));
+  for (const c of meta) {
+    const d = c.dados as DadosMeta;
+    await db.redeConta.update({ where: { id: c.id }, data: {
+      tokenCifrado, expiraEm: null,
+      status: c.rede === "instagram" && !publica.igId ? "nao_conectada" : "conectada",
+      dados: { ...d, paginas: [publica], paginaId: c.rede === "instagram" && !publica.igId ? null : publica.id, confirmada: true } as object,
+    } });
+  }
+  req.log.info({ empresaId }, "Página da Meta confirmada");
+  return { ok: true, instagram: !!publica.igId };
+});
 
 // Relê as Páginas (nomes e fotos) com o token já guardado, sem abrir o login de novo.
 app.post("/api/redes/:empresaId/meta/atualizar", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };
   if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
-  const conta = await db.redeConta.findFirst({ where: { empresaId, rede: { in: ["instagram", "facebook"] }, status: "conectada", tokenCifrado: { not: null } } });
+  const contas = await db.redeConta.findMany({ where: { empresaId, rede: { in: ["instagram", "facebook"] }, status: "conectada", tokenCifrado: { not: null } } });
+  const conta = contas.find((c) => (c.dados as DadosMeta | null)?.modo !== "instagram");
   if (!conta?.tokenCifrado) return rep.code(404).send({ erro: "Meta não conectada" });
-  const { token } = JSON.parse(decifrar(conta.tokenCifrado)) as { token: string };
-  const m = await paginasMeta(token);
-  await salvarMeta(empresaId, { tokenUsuario: token, expiraEm: conta.expiraEm, paginas: m }, false);
+  const seg = JSON.parse(decifrar(conta.tokenCifrado)) as SegredoMeta;
+  const d = conta.dados as DadosMeta;
+  if (seg.token && !metaConfirmada(d)) {
+    const m = await paginasMeta(seg.token);
+    await salvarMeta(empresaId, { tokenUsuario: seg.token, usuarioMetaId: d.contaExternaIds?.[0] ?? "", expiraEm: conta.expiraEm, paginas: m }, d.conectadoPor ?? req.user.id);
+    return { ok: true };
+  }
+  // Confirmada: relê só a Página guardada, com o token dela. Conexões antigas com várias Páginas são reduzidas à escolhida.
+  const escolhida = seg.paginas?.find((x) => x.id === d.paginaId) ?? seg.paginas?.[0];
+  if (!escolhida) return rep.code(404).send({ erro: "Meta não conectada" });
+  const { token, ...publica } = await paginaMeta(escolhida.id, escolhida.token);
+  const tokenCifrado = cifrar(JSON.stringify({ paginas: [{ id: escolhida.id, token, igId: publica.igId }] } satisfies SegredoMeta));
+  for (const c of contas.filter((x) => (x.dados as DadosMeta | null)?.modo !== "instagram")) {
+    await db.redeConta.update({ where: { id: c.id }, data: { tokenCifrado, expiraEm: null, dados: { ...(c.dados as DadosMeta), paginas: [publica], paginaId: c.rede === "instagram" && !publica.igId ? null : publica.id, confirmada: true } as object } });
+  }
   return { ok: true };
 });
 
@@ -412,7 +485,7 @@ app.get("/api/redes/retorno/:provedor", async (req, rep) => {
   if (q.error) return rep.send(paginaRetorno(false, `A conexão foi cancelada: ${q.error_description ?? q.error}.`));
   let partes: string[];
   try { partes = (app.jwt.verify<{ id: string }>(q.state ?? "")).id.split("|"); } catch { return rep.code(400).send(paginaRetorno(false, "O link de conexão expirou. Tente de novo.")); }
-  const [tipo, empresaId, prov] = partes;
+  const [tipo, empresaId, prov, usuarioId] = partes;
   if (tipo !== "rede" || prov !== provedor || !q.code) return rep.code(400).send(paginaRetorno(false, "Pedido de conexão inválido."));
   try {
     const t = await trocarCodigo(provedor, q.code);
@@ -420,8 +493,24 @@ app.get("/api/redes/retorno/:provedor", async (req, rep) => {
       // Token longo + token de cada Página (não expira). Cada rede guarda a Página escolhida.
       const m = await contasMeta(t.token);
       if (!m.paginas.length) return rep.send(paginaRetorno(false, "Nenhuma Página do Facebook foi autorizada. Conecte de novo e marque a Página da empresa."));
-      await salvarMeta(empresaId, m);
-      return rep.send(paginaRetorno(true, "Facebook e Instagram conectados."));
+      await salvarMeta(empresaId, m, usuarioId);
+      return rep.send(paginaRetorno(true, m.paginas.length > 1 ? "Conectado. Agora confirme a Página desta empresa." : "Facebook e Instagram conectados."));
+    }
+    if (provedor === "instagram") {
+      // Login direto pelo Instagram: a conta é a própria pessoa jurídica no Instagram, sem Página do Facebook.
+      const ig = await contaInstagram(t.token);
+      const dados: DadosMeta = {
+        modo: "instagram", confirmada: true, conectadoPor: usuarioId, paginaId: ig.igId,
+        paginas: [{ id: ig.igId, nome: ig.nome, foto: ig.igFoto, igId: ig.igId, igUser: ig.igUser, igFoto: ig.igFoto }],
+        contaExternaIds: [ig.igId, t.usuarioId ?? ""].filter(Boolean),
+      };
+      const tokenCifrado = cifrar(JSON.stringify({ paginas: [{ id: ig.igId, token: ig.token, igId: ig.igId }] } satisfies SegredoMeta));
+      await db.redeConta.upsert({
+        where: { empresaId_rede: { empresaId, rede: "instagram" } },
+        create: { empresaId, rede: "instagram", ativa: true, status: "conectada", dados: dados as object, tokenCifrado, expiraEm: ig.expiraEm, conectadoEm: new Date() },
+        update: { status: "conectada", dados: dados as object, tokenCifrado, expiraEm: ig.expiraEm, conectadoEm: new Date() },
+      });
+      return rep.send(paginaRetorno(true, `Instagram @${ig.igUser} conectado.`));
     }
     if (provedor === "linkedin") {
       const paginas = await paginasLinkedin(t.token);
@@ -456,9 +545,53 @@ app.get("/api/redes/retorno/:provedor", async (req, rep) => {
 app.delete("/api/redes/:empresaId/conexao/:provedor", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId, provedor } = req.params as { empresaId: string; provedor: string };
   if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  const desligar = { status: "nao_conectada", tokenCifrado: null, dados: Prisma.DbNull, expiraEm: null, conectadoEm: null };
+  if (provedor === "instagram" || provedor === "meta") {
+    // Facebook e Instagram direto são conexões separadas: desligar uma não mexe na outra.
+    const contas = await db.redeConta.findMany({ where: { empresaId, rede: { in: ["instagram", "facebook"] } } });
+    const alvo = contas.filter((c) => ((c.dados as DadosMeta | null)?.modo === "instagram") === (provedor === "instagram"));
+    await db.redeConta.updateMany({ where: { id: { in: alvo.map((c) => c.id) } }, data: desligar });
+    return { ok: true };
+  }
   const redes = IDS_REDES.filter((r) => REDES[r].conexao === provedor);
-  await db.redeConta.updateMany({ where: { empresaId, rede: { in: redes } }, data: { status: "nao_conectada", tokenCifrado: null, dados: undefined, expiraEm: null, conectadoEm: null } });
+  await db.redeConta.updateMany({ where: { empresaId, rede: { in: redes } }, data: desligar });
   return { ok: true };
+});
+
+// --- Avisos da Meta: a pessoa removeu o app ou pediu a exclusão dos dados no Facebook/Instagram ---
+// URLs para o painel da Meta:
+//   Facebook: /api/redes/meta/desautorizar e /api/redes/meta/exclusao
+//   Instagram (login direto): /api/redes/instagram/desautorizar e /api/redes/instagram/exclusao
+// Apaga o token e os dados públicos de toda conexão daquela pessoa, em qualquer empresa.
+async function esquecerContaMeta(origem: "meta" | "instagram", contaId: string) {
+  const contas = await db.redeConta.findMany({ where: { rede: { in: ["instagram", "facebook"] }, tokenCifrado: { not: null } } });
+  const alvo = contas.filter((c) => {
+    const d = c.dados as DadosMeta | null;
+    return ((d?.modo === "instagram") === (origem === "instagram")) && !!d?.contaExternaIds?.includes(contaId);
+  });
+  if (alvo.length) await db.redeConta.updateMany({ where: { id: { in: alvo.map((c) => c.id) } }, data: { status: "nao_conectada", tokenCifrado: null, dados: Prisma.DbNull, expiraEm: null, conectadoEm: null } });
+  return alvo.length;
+}
+const segredoDoAviso = (origem: string) => (origem === "instagram" ? process.env.INSTAGRAM_APP_SECRET : process.env.META_APP_SECRET) ?? "";
+app.post("/api/redes/:origem/desautorizar", async (req, rep) => {
+  const { origem } = req.params as { origem: string };
+  if (origem !== "meta" && origem !== "instagram") return rep.code(404).send({ erro: "Não encontrado" });
+  const sr = lerSignedRequest(String((req.body as { signed_request?: string } | null)?.signed_request ?? ""), segredoDoAviso(origem));
+  if (!sr?.user_id) return rep.code(400).send({ erro: "Aviso inválido" });
+  const n = await esquecerContaMeta(origem, String(sr.user_id));
+  req.log.info({ origem, conexoes: n }, "app removido pela pessoa na rede");
+  return { ok: true };
+});
+app.post("/api/redes/:origem/exclusao", async (req, rep) => {
+  const { origem } = req.params as { origem: string };
+  if (origem !== "meta" && origem !== "instagram") return rep.code(404).send({ erro: "Não encontrado" });
+  const sr = lerSignedRequest(String((req.body as { signed_request?: string } | null)?.signed_request ?? ""), segredoDoAviso(origem));
+  if (!sr?.user_id) return rep.code(400).send({ erro: "Aviso inválido" });
+  const n = await esquecerContaMeta(origem, String(sr.user_id));
+  const codigo = randomUUID().slice(0, 8).toUpperCase();
+  req.log.info({ origem, conexoes: n, codigo }, "exclusão de dados pedida na rede");
+  // A Meta mostra o link e o código para a pessoa acompanhar o pedido.
+  return { url: `https://www.vitimarketing.com.br/viticontent/exclusao-de-dados/?codigo=${codigo}`, confirmation_code: codigo };
 });
 
 // --- Anexos de uma peça (Refazer/ajuste): imagens, textos e vídeos curtos, até 15 por peça ---
@@ -473,6 +606,8 @@ app.put("/api/redes/:empresaId/pagina", { preHandler: exigeLogin }, async (req, 
   const dados = conta?.dados as { paginas?: { id: string; igId: string | null }[] } | null;
   const pagina = dados?.paginas?.find((x) => x.id === paginaId);
   if (!conta || !pagina) return rep.code(404).send({ erro: "Página não encontrada nesta conexão" });
+  const dm = dados as DadosMeta;
+  if (rede !== "linkedin" && dm.confirmada === false && dm.conectadoPor !== req.user.id && !ehEquipe(req.user)) return rep.code(403).send({ erro: "A Página está sendo escolhida por quem fez a conexão." });
   if (rede === "instagram" && !pagina.igId) return rep.code(400).send({ erro: "Esta Página não tem um Instagram profissional ligado" });
   await db.redeConta.update({ where: { id: conta.id }, data: { dados: { ...dados, paginaId } } });
   return { ok: true };
@@ -499,15 +634,33 @@ async function credencialLinkedin(empresaId: string) {
   return { paginaId, token: (JSON.parse(decifrar(conta.tokenCifrado)) as { token: string }).token };
 }
 
-async function credencialMeta(empresaId: string, rede: "instagram" | "facebook") {
+async function credencialMeta(empresaId: string, rede: "instagram" | "facebook"): Promise<{ id: string; token: string; igId: string | null; via: Via }> {
   const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede } } });
   if (!conta || conta.status !== "conectada" || !conta.tokenCifrado) throw new Error(`Conecte o ${rede === "instagram" ? "Instagram" : "Facebook"} em Configurações, passo 2.`);
-  const dados = conta.dados as { paginaId?: string } | null;
-  const seg = JSON.parse(decifrar(conta.tokenCifrado)) as { paginas?: { id: string; token: string; igId: string | null }[] };
+  const dados = conta.dados as DadosMeta | null;
+  const seg = JSON.parse(decifrar(conta.tokenCifrado)) as SegredoMeta;
+  if (dados?.modo === "instagram") {
+    const p = seg.paginas?.[0];
+    if (!p) throw new Error("Conecte o Instagram de novo em Configurações, passo 2.");
+    if (conta.expiraEm && conta.expiraEm < new Date()) {
+      await db.redeConta.update({ where: { id: conta.id }, data: { status: "expirada" } });
+      throw new Error("A conexão com o Instagram venceu. Clique em Reconectar em Configurações, passo 2.");
+    }
+    // O token do login direto dura ~60 dias: renova sozinho quando faltam menos de 15.
+    if (conta.expiraEm && conta.expiraEm.getTime() - Date.now() < 15 * 864e5) {
+      try {
+        const n = await renovarInstagram(p.token);
+        p.token = n.token;
+        await db.redeConta.update({ where: { id: conta.id }, data: { tokenCifrado: cifrar(JSON.stringify({ paginas: [p] })), expiraEm: n.expiraEm } });
+      } catch { /* vale o token atual até vencer */ }
+    }
+    return { id: p.id, token: p.token, igId: p.igId ?? p.id, via: "instagram" };
+  }
+  if (!metaConfirmada(dados)) throw new Error("Confirme a Página desta empresa em Configurações, passo 2.");
   const pagina = seg.paginas?.find((x) => x.id === dados?.paginaId);
   if (!pagina) throw new Error("Escolha a Página em Configurações, passo 2.");
   if (rede === "instagram" && !pagina.igId) throw new Error("A Página escolhida não tem Instagram profissional ligado.");
-  return pagina;
+  return { ...pagina, via: "facebook" };
 }
 
 app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req, rep) => {
@@ -532,7 +685,7 @@ app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req
       const pg = d?.paginas?.find((x) => x.id === d.paginaId);
       const ig = pg?.igUser ?? pg?.instagram;
       return {
-        rede, ativa: c?.ativa ?? false, conectada: c?.status === "conectada" && !!pg,
+        rede, ativa: c?.ativa ?? false, conectada: c?.status === "conectada" && !!pg && (rede === "linkedin" || metaConfirmada(d as DadosMeta)),
         conta: pg ? (rede === "instagram" ? (ig ? `@${ig}` : null) : pg.nome) : null,
         foto: pg ? (rede === "instagram" ? pg.igFoto ?? null : pg.foto ?? null) : null,
       };
@@ -591,7 +744,7 @@ app.post("/api/pecas/:id/publicar", { preHandler: exigeLogin }, async (req, rep)
       r = await publicarLinkedin(li.paginaId, li.token, await pdfDosSlides(jpegs), titulo, texto);
     } else {
       const pg = await credencialMeta(peca.producao.empresaId, rede);
-      r = rede === "instagram" ? await publicarInstagram(pg.igId!, pg.token, imagens, texto) : await publicarFacebook(pg.id, pg.token, imagens, texto);
+      r = rede === "instagram" ? await publicarInstagram(pg.igId!, pg.token, imagens, texto, pg.via) : await publicarFacebook(pg.id, pg.token, imagens, texto);
     }
     await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link } });
     await db.peca.updateMany({ where: { id: { in: [peca.id, ...(legenda ? [legenda.id] : [])] } }, data: { status: "publicada" } });
@@ -676,7 +829,7 @@ app.post("/api/pecas/:id/publicar-video", { preHandler: exigeLogin }, async (req
   try {
     const pg = await credencialMeta(peca.producao.empresaId, rede);
     const r = rede === "instagram"
-      ? await publicarReelInstagram(pg.igId!, pg.token, `${base}/video.mp4`, texto, temCapa ? `${base}/capa.jpg` : undefined)
+      ? await publicarReelInstagram(pg.igId!, pg.token, `${base}/video.mp4`, texto, temCapa ? `${base}/capa.jpg` : undefined, pg.via)
       : await publicarVideoFacebook(pg.id, pg.token, `${base}/video.mp4`, texto);
     await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link } });
     await db.peca.update({ where: { id: peca.id }, data: { status: "publicada" } });
