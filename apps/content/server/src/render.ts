@@ -12,7 +12,8 @@ import { IMAGENS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import type { RoteiroVideo } from "./gerar/esquemas.js";
 import { printDaFonte } from "./video/fonte.js";
-import { baixar, criarVideoClone, esperarVideo, gerarFala, heygenPronto, palavrasDoSrt } from "./video/heygen.js";
+import { baixar, comChaveHeygen, criarVideoClone, esperarVideo, gerarFala, heygenPronto, palavrasDoSrt } from "./video/heygen.js";
+import { chaveHeygenDe } from "./lib/heygen-chave.js";
 import { duracaoDe, prepararPagina, renderizar, rodar, stills, type Clone, type Palavra, type Plano } from "./video/motor.js";
 
 type Render = { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string; heygenId?: string; montadoEm?: string };
@@ -40,9 +41,9 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   const avisos: string[] = [];
 
   const cfg = await db.configIA.findUnique({ where: { empresaId: p.empresaId } });
-  if (!heygenPronto()) throw new Error("A chave do HeyGen ainda não foi instalada no servidor.");
-  if (modo === "clone" && !cfg?.heygenAvatarId) throw new Error("Escolha o clone do HeyGen em Configurações, passo 5 (Inteligência artificial).");
-  if (!cfg?.heygenVozId) throw new Error("Escolha a voz do HeyGen em Configurações, passo 5 (Inteligência artificial).");
+  if (!heygenPronto()) throw new Error("Conecte a API do HeyGen em Configurações, passo 2 (Redes).");
+  if (modo === "clone" && !cfg?.heygenAvatarId) throw new Error("Escolha o clone do HeyGen em Configurações, passo 2 (Redes).");
+  if (!cfg?.heygenVozId) throw new Error("Escolha a voz do HeyGen em Configurações, passo 2 (Redes).");
 
   // 1. O fato: print da fonte original e imagens enviadas
   await etapa(peca.id, { status: "montando", etapa: "Fazendo o print da fonte", progresso: 0 });
@@ -166,7 +167,10 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   console.log(`vídeo ${peca.id} v${versao} (${modo}) pronto: ${plano.duracao.toFixed(1)} s`);
 }
 
-const worker = new Worker<TarefaVideo>("video", async (job) => montar(job.data), {
+const worker = new Worker<TarefaVideo>("video", async (job) => {
+  const peca = await db.peca.findUnique({ where: { id: job.data.pecaId }, select: { producao: { select: { empresaId: true } } } });
+  return comChaveHeygen(peca ? await chaveHeygenDe(peca.producao.empresaId) : null, () => montar(job.data));
+}, {
   connection: conexao, concurrency: Number(process.env.RENDER_CONCORRENCIA ?? 1), lockDuration: 120_000,
 });
 worker.on("failed", async (job, err) => {

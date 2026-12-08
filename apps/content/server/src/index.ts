@@ -16,7 +16,8 @@ import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, 
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
 import { paginasLinkedin, pdfDosSlides, publicarLinkedin, textoLinkedin } from "./lib/linkedin.js";
 import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook } from "./lib/meta.js";
-import { heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
+import { comChaveHeygen, conta as contaHeygen, heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
+import { chaveHeygenDe } from "./lib/heygen-chave.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
@@ -652,13 +653,38 @@ app.get("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) =
   const c = await db.configIA.findUnique({ where: { empresaId } });
   const escolha = { avatarId: c?.heygenAvatarId ?? null, avatarNome: c?.heygenAvatarNome ?? null, vozId: c?.heygenVozId ?? null, vozNome: c?.heygenVozNome ?? null };
   const podeEditar = podeEditarMarca(req.user, empresaId);
-  if (!heygenPronto()) return { pronto: false, podeEditar, escolha, avatares: [], vozes: [] };
+  const conexao = { propria: !!c?.heygenChave, contaNome: c?.heygenContaNome ?? null };
+  return comChaveHeygen(await chaveHeygenDe(empresaId), async () => {
+    if (!heygenPronto()) return { pronto: false, podeEditar, conexao, escolha, avatares: [], vozes: [] };
+    try {
+      const [avatares, vozes] = await Promise.all([listarAvatares(), listarVozes()]);
+      return { pronto: true, podeEditar, conexao, escolha, avatares, vozes };
+    } catch (e) {
+      return { pronto: true, podeEditar, conexao, escolha, avatares: [], vozes: [], erro: (e as Error).message };
+    }
+  });
+});
+// Chave da API do HeyGen do cliente: testada na hora, guardada cifrada e nunca devolvida.
+app.put("/api/heygen/:empresaId/chave", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Sem permissão" });
+  const { chave } = z.object({ chave: z.string().trim().min(10).max(400) }).parse(req.body);
+  let nome: string | null = null;
   try {
-    const [avatares, vozes] = await Promise.all([listarAvatares(), listarVozes()]);
-    return { pronto: true, podeEditar, escolha, avatares, vozes };
+    const u = await comChaveHeygen(chave, () => contaHeygen());
+    nome = u?.email ?? u?.username ?? u?.name ?? [u?.first_name, u?.last_name].filter(Boolean).join(" ") ?? null;
   } catch (e) {
-    return { pronto: true, podeEditar, escolha, avatares: [], vozes: [], erro: (e as Error).message };
+    return rep.code(400).send({ erro: `O HeyGen recusou a chave: ${(e as Error).message}` });
   }
+  const data = { heygenChave: cifrar(chave), heygenContaNome: nome || "conta HeyGen" };
+  await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
+  return { ok: true, contaNome: data.heygenContaNome };
+});
+app.delete("/api/heygen/:empresaId/chave", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Sem permissão" });
+  await db.configIA.updateMany({ where: { empresaId }, data: { heygenChave: null, heygenContaNome: null } });
+  return { ok: true };
 });
 app.put("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };

@@ -1,18 +1,23 @@
 // HeyGen (API v3): voz do clone com tempo por palavra, vídeo do avatar sincronizado com essa voz e listas de avatares/vozes.
-// A chave fica só no .env do servidor (HEYGEN_API_KEY), instalada pelo script do próprio usuário.
+// Chave: a do cliente (cadastrada em Configurações, cifrada no banco) ou, na falta, a da Viti no .env (HEYGEN_API_KEY).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 
 const BASE = "https://api.heygen.com";
-export const heygenPronto = () => !!process.env.HEYGEN_API_KEY;
+const contexto = new AsyncLocalStorage<{ chave: string | null }>();
+// Roda fn usando a chave do cliente (se houver) em todas as chamadas ao HeyGen feitas dentro dela.
+export const comChaveHeygen = <T>(chave: string | null, fn: () => Promise<T>) => contexto.run({ chave }, fn);
+const chaveAtual = () => contexto.getStore()?.chave || process.env.HEYGEN_API_KEY || "";
+export const heygenPronto = () => !!chaveAtual();
 
 async function chamar<T = any>(caminho: string, opcoes: { metodo?: string; corpo?: unknown } = {}): Promise<T> {
-  if (!heygenPronto()) throw new Error("A chave do HeyGen ainda não foi instalada no servidor.");
+  if (!heygenPronto()) throw new Error("Conecte a API do HeyGen em Configurações, passo 2 (Redes).");
   for (let tentativa = 0; ; tentativa++) {
     const r = await fetch(BASE + caminho, {
       method: opcoes.metodo ?? (opcoes.corpo ? "POST" : "GET"),
-      headers: { "x-api-key": process.env.HEYGEN_API_KEY!, accept: "application/json", ...(opcoes.corpo ? { "content-type": "application/json" } : {}) },
+      headers: { "x-api-key": chaveAtual(), accept: "application/json", ...(opcoes.corpo ? { "content-type": "application/json" } : {}) },
       body: opcoes.corpo ? JSON.stringify(opcoes.corpo) : undefined,
     });
     if (r.status === 429 && tentativa < 4) { await pausa(Number(r.headers.get("retry-after") ?? 5) * 1000); continue; }

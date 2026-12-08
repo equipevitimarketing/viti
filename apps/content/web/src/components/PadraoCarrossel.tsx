@@ -48,7 +48,7 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
         {FORMATOS.map((m) => (
           <button type="button" key={m.id} className={`modelo-op${c.modelo === m.id ? ' on' : ''}`} onClick={() => mudar({ modelo: m.id })}>
             <div className="modelo-prev">
-              {EXEMPLO.map((s, i) => <Slide key={i} s={s} i={i} total={8} largura={76} modelo={m.id} marca={{ ...marca, perfil: { nome: c.nome || e.nome, arroba: c.arroba.replace(/^@/, ''), verificado: c.verificado, foto: fotoPerfil } }} />)}
+              {EXEMPLO.map((s, i) => <Slide key={i} s={s} i={i} total={8} largura={60} modelo={m.id} marca={{ ...marca, perfil: { nome: c.nome || e.nome, arroba: c.arroba.replace(/^@/, ''), verificado: c.verificado, foto: fotoPerfil } }} />)}
             </div>
             <strong>{m.nome}</strong><span>{m.dica}</span>
           </button>
