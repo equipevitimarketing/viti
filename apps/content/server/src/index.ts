@@ -16,7 +16,7 @@ import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, 
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
 import { paginasLinkedin, pdfDosSlides, publicarLinkedin, textoLinkedin } from "./lib/linkedin.js";
 import { contasMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook } from "./lib/meta.js";
-import { heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
+import { chaveDoCliente, conta as contaHeygen, heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
@@ -674,13 +674,16 @@ app.get("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) =
   const c = await db.configIA.findUnique({ where: { empresaId } });
   const escolha = { avatarId: c?.heygenAvatarId ?? null, avatarNome: c?.heygenAvatarNome ?? null, vozId: c?.heygenVozId ?? null, vozNome: c?.heygenVozNome ?? null };
   const podeEditar = true;
-  if (!heygenPronto()) return { pronto: false, podeEditar, escolha, avatares: [], vozes: [] };
+  const chave = chaveDoCliente(c);
+  // De quem é a conta usada: a do próprio cliente (chave colada na tela) ou a da Viti (.env).
+  const conexao = { origem: chave ? "cliente" : heygenPronto() ? "viti" : null, conta: chave ? c?.heygenConta ?? null : null };
+  if (!heygenPronto(chave)) return { pronto: false, podeEditar, escolha, conexao, avatares: [], vozes: [] };
   try {
-    const [avatares, vozes] = await Promise.all([listarAvatares(), listarVozes()]);
+    const [avatares, vozes] = await Promise.all([listarAvatares(chave), listarVozes(chave)]);
     // Fotos dos avatares passam pelo servidor (a página não carrega nada do fornecedor).
-    return { pronto: true, podeEditar, escolha, avatares: avatares.map((a) => ({ ...a, foto: a.foto ? `/api/heygen-foto?u=${encodeURIComponent(a.foto)}` : null })), vozes };
+    return { pronto: true, podeEditar, escolha, conexao, avatares: avatares.map((a) => ({ ...a, foto: a.foto ? `/api/heygen-foto?u=${encodeURIComponent(a.foto)}` : null })), vozes };
   } catch (e) {
-    return { pronto: true, podeEditar, escolha, avatares: [], vozes: [], erro: (e as Error).message };
+    return { pronto: true, podeEditar, escolha, conexao, avatares: [], vozes: [], erro: (e as Error).message };
   }
 });
 app.put("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
@@ -690,6 +693,29 @@ app.put("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) =
   const data = { heygenAvatarId: d.avatarId, heygenAvatarNome: d.avatarNome, heygenVozId: d.vozId, heygenVozNome: d.vozNome };
   await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
   return { ok: true };
+});
+// Chave da API do cliente: testada na hora, guardada cifrada e nunca devolvida. null volta para a conta da Viti.
+app.put("/api/heygen/:empresaId/chave", { preHandler: exigeLogin }, async (req, rep) => {
+  const { empresaId } = req.params as { empresaId: string };
+  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
+  const { chave } = z.object({ chave: z.string().trim().min(10).max(400).nullable() }).parse(req.body);
+  if (!chave) {
+    // Troca de conta: os ids de clone e voz da conta anterior deixam de valer.
+    const data = { heygenChave: null, heygenConta: null, heygenAvatarId: null, heygenAvatarNome: null, heygenVozId: null, heygenVozNome: null };
+    await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
+    return { ok: true };
+  }
+  let nome: string | null = null;
+  try {
+    const eu: any = await contaHeygen(chave);
+    nome = String(eu?.email ?? eu?.username ?? eu?.name ?? "").slice(0, 180) || null;
+  } catch (e) {
+    return rep.code(400).send({ erro: `A chave não foi aceita: ${(e as Error).message}` });
+  }
+  const data = { heygenChave: cifrar(chave), heygenConta: nome, heygenAvatarId: null, heygenAvatarNome: null, heygenVozId: null, heygenVozNome: null };
+  await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
+  req.log.info({ empresaId }, "chave de vídeo do cliente conectada");
+  return { ok: true, conta: nome };
 });
 
 const LIMITE_INSIGHTS = 15;

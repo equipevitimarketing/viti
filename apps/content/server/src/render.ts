@@ -12,7 +12,7 @@ import { IMAGENS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import type { RoteiroVideo } from "./gerar/esquemas.js";
 import { printDaFonte } from "./video/fonte.js";
-import { baixar, criarVideoClone, esperarVideo, gerarFala, heygenPronto, palavrasDoSrt } from "./video/heygen.js";
+import { baixar, chaveDoCliente, criarVideoClone, esperarVideo, gerarFala, heygenPronto, palavrasDoSrt } from "./video/heygen.js";
 import { duracaoDe, prepararPagina, renderizar, rodar, stills, type Clone, type Palavra, type Plano } from "./video/motor.js";
 
 type Render = { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string; heygenId?: string; montadoEm?: string };
@@ -40,9 +40,10 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   const avisos: string[] = [];
 
   const cfg = await db.configIA.findUnique({ where: { empresaId: p.empresaId } });
-  if (!heygenPronto()) throw new Error("A chave do HeyGen ainda não foi instalada no servidor.");
-  if (modo === "clone" && !cfg?.heygenAvatarId) throw new Error("Escolha o clone do HeyGen em Configurações, passo 5 (Inteligência artificial).");
-  if (!cfg?.heygenVozId) throw new Error("Escolha a voz do HeyGen em Configurações, passo 5 (Inteligência artificial).");
+  const chave = chaveDoCliente(cfg);
+  if (!heygenPronto(chave)) throw new Error("O clone ainda não foi conectado. Conecte em Configurações, passo 2 (Redes).");
+  if (modo === "clone" && !cfg?.heygenAvatarId) throw new Error("Escolha o clone em Configurações, passo 2 (Redes).");
+  if (!cfg?.heygenVozId) throw new Error("Escolha a voz do clone em Configurações, passo 2 (Redes).");
 
   // 1. O fato: print da fonte original e imagens enviadas
   await etapa(peca.id, { status: "montando", etapa: "Fazendo o print da fonte", progresso: 0 });
@@ -68,7 +69,7 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   let clone: Clone | null = null;
   let audioUrl: string | null = null;
   try {
-    const fala = await gerarFala(r.fala, cfg.heygenVozId);
+    const fala = await gerarFala(r.fala, cfg.heygenVozId, chave);
     await baixar(fala.audioUrl, voz);
     palavras = fala.palavras;
     audioUrl = fala.audioUrl;
@@ -83,14 +84,14 @@ async function montar({ pecaId, versao }: TarefaVideo) {
     await etapa(peca.id, { status: "montando", etapa: "Preparando o apresentador" });
     const pedido = { avatarId: cfg.heygenAvatarId!, titulo: `VitiCONTENT · ${p.titulo || p.tema}`, ...(audioUrl ? { audioUrl } : { texto: r.fala, vozId: cfg.heygenVozId }) };
     let criado: { id: string; formato: string };
-    try { criado = await criarVideoClone({ ...pedido, transparente: true }); }
+    try { criado = await criarVideoClone({ ...pedido, transparente: true }, chave); }
     catch (e) {
       // avatar sem recorte (matting): pede com fundo verde e recorta aqui
       if (!/matting|webm|output_format|transparent|background/i.test((e as Error).message)) throw e;
-      criado = await criarVideoClone({ ...pedido, transparente: false });
+      criado = await criarVideoClone({ ...pedido, transparente: false }, chave);
     }
     await etapa(peca.id, { status: "montando", etapa: "Gravando o apresentador", heygenId: criado.id });
-    const pronto = await esperarVideo(criado.id, (min) => etapa(peca.id, { status: "montando", etapa: `Gravando o apresentador (${Math.round(min)} min)` }));
+    const pronto = await esperarVideo(criado.id, (min) => etapa(peca.id, { status: "montando", etapa: `Gravando o apresentador (${Math.round(min)} min)` }), chave);
     const alpha = criado.formato === "webm";
     const arq = path.join(dir, alpha ? "clone.webm" : "clone.mp4");
     await baixar(pronto.video_url!, arq);

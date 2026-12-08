@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import type { Empresa } from '../pages/Clientes'
 import { Slide, type DadosSlide, type ModeloCarrossel } from './Slide'
@@ -47,9 +47,7 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
       <div className="modelos-carrossel">
         {FORMATOS.map((m) => (
           <button type="button" key={m.id} className={`modelo-op${c.modelo === m.id ? ' on' : ''}`} onClick={() => mudar({ modelo: m.id })}>
-            <div className="modelo-prev">
-              {EXEMPLO.map((s, i) => <Slide key={i} s={s} i={i} total={8} largura={76} modelo={m.id} marca={{ ...marca, perfil: { nome: c.nome || e.nome, arroba: c.arroba.replace(/^@/, ''), verificado: c.verificado, foto: fotoPerfil } }} />)}
-            </div>
+            <Previa>{(largura) => EXEMPLO.map((s, i) => <Slide key={i} s={s} i={i} total={8} largura={largura} modelo={m.id} marca={{ ...marca, perfil: { nome: c.nome || e.nome, arroba: c.arroba.replace(/^@/, ''), verificado: c.verificado, foto: fotoPerfil } }} />)}</Previa>
             <strong>{m.nome}</strong><span>{m.dica}</span>
           </button>
         ))}
@@ -71,4 +69,20 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
       <div className="acoes"><button type="button" className="btn primario" disabled={salvo} onClick={salvar}>{salvo ? 'Formato salvo' : 'Salvar formato'}</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </div>
   )
+}
+
+// Três miniaturas que cabem na largura do cartão, em qualquer tela.
+function Previa({ children }: { children: (largura: number) => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [largura, setLargura] = useState(70)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const medir = () => setLargura(Math.max(40, Math.floor((el.clientWidth - 12) / 3)))
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return <div className="modelo-prev" ref={ref}>{children(largura)}</div>
 }

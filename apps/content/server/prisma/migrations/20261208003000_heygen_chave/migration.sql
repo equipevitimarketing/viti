@@ -1,0 +1,2 @@
+ALTER TABLE `ConfigIA` ADD COLUMN `heygenChave` TEXT NULL,
+    ADD COLUMN `heygenConta` VARCHAR(191) NULL;
