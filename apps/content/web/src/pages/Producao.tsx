@@ -6,6 +6,7 @@ import { CampoTexto } from '../components/Microfone'
 import AnexosProducao from '../components/Anexos'
 import InsightsPeca from '../components/Insights'
 import Publicacao from '../components/Publicacao'
+import { CapaPrevia } from '../components/capaArtigo'
 import CartaoVideo from '../components/Video'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
@@ -78,6 +79,7 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
       {artigo && <CartaoPeca peca={artigo} titulo="Artigo do blog" aoMudar={carregar} podeAprovar={podeAprovar}>
         {(c) => (
           <div className="artigo">
+            <CapaPrevia producao={p} titulo={c.titulo} slug={c.slug} />
             <h1>{c.titulo}</h1>
             <div className="meta">/{c.slug} · {c.metaDescricao}</div>
             <div className="resumo">{c.resumo}</div>
