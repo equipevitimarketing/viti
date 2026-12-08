@@ -8,7 +8,7 @@ type Conexao = { origem: 'cliente' | 'viti' | null; conta: string | null }
 type Dados = { pronto: boolean; podeEditar: boolean; erro?: string; conexao?: Conexao; escolha: { avatarId: string | null; avatarNome: string | null; vozId: string | null; vozNome: string | null }; avatares: Avatar[]; vozes: Voz[] }
 
 // Conexão do HeyGen (chave da API do cliente ou conta da Viti), clone e voz usados nos vídeos deste cliente. Só o root vê.
-export default function ConfigClone({ empresaId }: { empresaId: string }) {
+export default function ConfigClone({ empresaId, aoMudar }: { empresaId: string; aoMudar?: () => void }) {
   const [d, setD] = useState<Dados | null>(null)
   const [msg, setMsg] = useState('')
   const [chave, setChave] = useState('')
@@ -20,7 +20,7 @@ export default function ConfigClone({ empresaId }: { empresaId: string }) {
 
   const salvar = async (escolha: Dados['escolha']) => {
     setD({ ...d, escolha }); setMsg('')
-    try { await api(`/api/heygen/${empresaId}`, { metodo: 'PUT', corpo: escolha }); setMsg('Salvo.') }
+    try { await api(`/api/heygen/${empresaId}`, { metodo: 'PUT', corpo: escolha }); setMsg('Salvo.'); aoMudar?.() }
     catch (x: any) { setMsg(x.message) }
   }
   const escolherAvatar = (a: Avatar) => {
@@ -36,7 +36,7 @@ export default function ConfigClone({ empresaId }: { empresaId: string }) {
       await api(`/api/heygen/${empresaId}/chave`, { metodo: 'PUT', corpo: { chave: valor } })
       setChave(''); setTrocando(false)
       setMsg(valor ? 'Chave conectada. Escolha o clone e a voz abaixo.' : 'Voltou para a conta da Viti.')
-      await carregar()
+      await carregar(); aoMudar?.()
     } catch (x: any) { setMsg(x.message) }
     finally { setTestando(false) }
   }

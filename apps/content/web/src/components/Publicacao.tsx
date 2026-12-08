@@ -4,6 +4,7 @@ import { slidesEmJpeg } from './exportarSlides'
 import { capaEmJpeg, rotuloCapa } from './capaArtigo'
 import { Avatar, IconeRede } from './IconeRede'
 import { confirmar } from './Confirmar'
+import ConviteIntegracao from './ConviteIntegracao'
 
 type Dados = {
   podePublicar: boolean
@@ -17,8 +18,9 @@ type Etapa = { nome: string; ok: boolean | null; detalhe?: string }
 const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook', site: 'Site' }
 
 // Publica o carrossel aprovado no Instagram e na Página do Facebook do cliente, sempre com confirmação.
-export default function Publicacao({ producao, carrossel, artigo, legenda, legendaLinkedin, aprovadas, total, aoMudar }: {
+export default function Publicacao({ producao, carrossel, artigo, legenda, legendaLinkedin, aprovadas, total, aoMudar, comConfig = false }: {
   producao: Producao; carrossel?: Peca; artigo?: Peca; legenda?: Peca; legendaLinkedin?: Peca; aprovadas: number; total: number; aoMudar: () => void
+  comConfig?: boolean
 }) {
   const [d, setD] = useState<Dados | null>(null)
   const [ocupado, setOcupado] = useState('')
@@ -110,15 +112,23 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
     } catch (x: any) { setMsg(x.message) } finally { setOcupado(''); carregar() }
   }
 
-  const visiveis = d?.redes.filter((r) => r.ativa || r.conectada) ?? []
   const feita = (rede: string) => d?.publicacoes.find((x) => x.rede === rede && x.status === 'publicada')
+  // Só aparecem as plataformas que a empresa já conectou (ou onde já houve publicação). O resto vira um convite discreto.
+  const visiveis = d?.redes.filter((r) => (r.conectada && !!carrossel) || !!feita(r.rede)) ?? []
+  const mostraSite = !!artigo && (!!d?.site?.configurado || !!d?.publicacoes.some((x) => x.rede === 'site' && x.status === 'publicada'))
+  const faltam = [
+    ...(artigo && d && !mostraSite ? ['site'] : []),
+    ...(carrossel && d ? d.redes.filter((r) => !r.conectada && !feita(r.rede) && (r.ativa || (producao.formatos[r.rede]?.length ?? 0) > 0 || (r.rede === 'facebook' && (producao.formatos.instagram?.length ?? 0) > 0))).map((r) => r.rede) : []),
+  ]
+  const nomes = faltam.map((x) => (x === 'site' ? 'o site' : NOME[x]))
+  const textoConvite = `Conecte ${nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes[0]} para publicar ${faltam.length === 1 && faltam[0] === 'site' ? 'o artigo' : 'esta produção'} direto daqui.`
 
   return (
     <div className="cartao peca">
       <div className="peca-topo"><h2>Publicação</h2><span className="rotulo">{aprovadas} de {total} peças aprovadas</span></div>
-      {d && visiveis.length === 0 && !artigo && <p className="sub" style={{ fontSize: 14 }}>Nenhuma rede ligada. Marque e conecte Instagram ou Facebook em Configurações, passo 2.</p>}
+      {d && visiveis.length === 0 && !mostraSite && faltam.length === 0 && <p className="sub" style={{ fontSize: 14 }}>Nada para publicar nesta produção.</p>}
       <div className="pub-grade">
-        {d && artigo && (() => {
+        {d && mostraSite && (() => {
           const ja = feita('site')
           const esta = ocupado.startsWith('site:')
           const motivo = !d.site?.configurado ? 'Conecte o site em Configurações, passo 2' : !okPeca(artigo) ? 'Aprove o artigo' : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
@@ -190,6 +200,7 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
           )
         })}
       </div>
+      {d && <div style={{ marginTop: 14 }}><ConviteIntegracao ids={faltam} texto={textoConvite} empresaId={producao.empresa?.id} comLink={comConfig} /></div>}
       {msg && <p className={msg.startsWith('Publicado') ? 'sub' : 'erro-msg'} style={{ fontSize: 14 }}>{msg}</p>}
       {(() => {
         const ult = d?.publicacoes.find((x) => x.rede === 'site')

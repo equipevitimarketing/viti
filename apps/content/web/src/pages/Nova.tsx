@@ -5,6 +5,8 @@ import type { Empresa } from './Clientes'
 import { CampoTexto } from '../components/Microfone'
 import { SoltarArquivos, enviarAnexos, PAPEIS_ANEXO } from '../components/Anexos'
 import { FORMATOS } from '../components/PadraoCarrossel'
+import { useIntegracoes } from '../lib/integracoes'
+import ConviteIntegracao from '../components/ConviteIntegracao'
 
 type Formatos = Record<string, { nome: string; formatos: Record<string, string>; ativo: boolean; motivo?: string }>
 
@@ -19,7 +21,7 @@ const PADRAO: Record<string, string[]> = { blog: ['artigo'], instagram: ['carros
 
 const hojeLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
-export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome: string } | null }) {
+export default function Nova({ eu, conta, comConfig = false }: { eu: Eu; conta?: { id: string; nome: string } | null; comConfig?: boolean }) {
   // Com a conta de um cliente aberta, a produção é sempre desse cliente.
   const equipe = eu.papel !== 'cliente' && !conta
   const [params] = useSearchParams()
@@ -44,6 +46,13 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   const [formatoCarrossel, setFormatoCarrossel] = useState('automatico')
   const [fonte, setFonte] = useState({ url: '', veiculo: '', titulo: '', data: '' })
   const ir = useNavigate()
+  // O que a empresa já integrou: decide os modos de vídeo oferecidos e onde dá para publicar direto.
+  const { d: integ } = useIntegracoes(empresaId || null)
+  const video = integ?.libera.video ?? { emCena: false, narrado: false }
+  const modoOk = (m: string) => m === 'gravado' || (m === 'clone' ? video.emCena : video.narrado)
+  useEffect(() => { if (integ && !modoOk(videoModo)) setVideoModo(video.narrado ? 'automatico' : 'gravado') }, [integ])
+  // rede dos formatos -> integração
+  const integDe = (rede: string) => integ?.integracoes.find((x) => x.id === (rede === 'blog' ? 'site' : rede))
 
   useEffect(() => { api<Formatos>('/api/formatos').then(setFormatos) }, [])
   useEffect(() => { if (equipe) api<Empresa[]>('/api/empresas').then((l) => { const a = l.filter((x) => x.ativa); setClientes(a); if (!empresaId && a[0]) setEmpresaId(a[0].id) }) }, [equipe])
@@ -145,6 +154,13 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
                 </label>
               ))}
               {info.motivo && <div className="motivo">{info.motivo}</div>}
+              {info.ativo && integ && (() => {
+                const x = integDe(rede)
+                if (!x) return null
+                return x.publica
+                  ? <div className="rede-publica" title={x.conta ?? ''}>● Publica direto{x.conta ? ` em ${x.conta}` : ''}</div>
+                  : <div className="rede-publica nao">Gera o conteúdo para você baixar</div>
+              })()}
             </div>
           ))}
         </div>
@@ -171,17 +187,19 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
             <p className="sub" style={{ fontSize: 14 }}>O roteiro sai das suas respostas e o vídeo 9:16 chega montado, com narração, legenda palavra por palavra, motion e o print do fato com crédito.</p></div>
           <div className="modos-video">
             {([
-              ['automatico', 'Automático', 'Segue o padrão das Configurações: opinião sobre um fato sai com você em cena; nos outros, reveza com o narrado.'],
+              ['automatico', 'Automático', video.emCena ? 'Segue o padrão das Configurações: opinião sobre um fato sai com você em cena; nos outros, reveza com o narrado.' : 'Segue o padrão das Configurações, com a sua voz narrando.'],
               ['clone', 'Opinião com você em cena', 'O fato ocupa o fundo e você comenta, recortado no canto, com legenda.'],
               ['narrado', 'Narrado com motion', 'Sua voz narra; o print da notícia fica fixado e as animações ilustram a fala.'],
               ['gravado', 'Vou gravar e enviar', 'Você envia o vídeo bruto depois, na tela da produção.'],
-            ] as const).map(([id, nome, dica]) => (
+            ] as const).filter(([id]) => !integ || id === 'gravado' || (id === 'clone' ? video.emCena : video.narrado)).map(([id, nome, dica]) => (
               <label key={id} className={`modo-video${videoModo === id ? ' ativo' : ''}`}>
                 <input type="radio" name="videoModo" checked={videoModo === id} onChange={() => setVideoModo(id)} />
                 <strong>{nome}</strong><small>{dica}</small>
               </label>
             ))}
           </div>
+          {integ && !video.emCena && <ConviteIntegracao ids={['video']} empresaId={empresaId} comLink={comConfig}
+            texto={video.narrado ? 'Quer o Reels com você em cena, comentando o fato? Ative em Integrações, no Estúdio de vídeo.' : 'Reels com você em cena ou narrado com a sua voz: ative em Integrações, no Estúdio de vídeo.'} />}
           {videoModo !== 'gravado' && <>
             <label className="campo">Link do fato comentado (matéria, decisão, publicação)
               <input className="selecao" type="url" placeholder="https://..." value={fonte.url} onChange={(e) => setFonte((f) => ({ ...f, url: e.target.value }))} />
