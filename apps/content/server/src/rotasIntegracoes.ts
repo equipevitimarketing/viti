@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { exigeLogin, podeAcessarEmpresa, type Sessao } from "@viti/core";
 import { db } from "./lib/db.js";
 import { provedorPronto, type Provedor } from "./lib/redes.js";
-import { chaveDoCliente, heygenPronto } from "./video/heygen.js";
+import { credencialDaEmpresa } from "./video/credencial.js";
 import { ehRoot } from "./lib/sigilo.js";
 import { liberacoes, montarIntegracoes } from "./lib/integracoes.js";
 
@@ -12,9 +12,11 @@ export async function integracoesDaEmpresa(empresaId: string, root: boolean) {
     db.redeConta.findMany({ where: { empresaId } }),
     db.configIA.findUnique({ where: { empresaId } }),
   ]);
+  // Só a conexão de vídeo da própria empresa conta (nunca a de outra, nem a da Viti para um cliente).
+  const contaVideo = cfg ? !!(await credencialDaEmpresa(empresaId, cfg)).chave : false;
   const lista = montarIntegracoes({
     contas: contas.map((r) => ({ rede: r.rede, status: r.status, dados: r.dados, conectadoEm: r.conectadoEm, expiraEm: r.expiraEm, perfil: r.perfil, temToken: !!r.tokenCifrado })),
-    video: cfg ? { avatarId: cfg.heygenAvatarId, avatarNome: cfg.heygenAvatarNome, vozId: cfg.heygenVozId, vozNome: cfg.heygenVozNome, contaPronta: heygenPronto(chaveDoCliente(cfg)) } : null,
+    video: cfg ? { avatarId: cfg.heygenAvatarId, avatarNome: cfg.heygenAvatarNome, vozId: cfg.heygenVozId, vozNome: cfg.heygenVozNome, contaPronta: contaVideo } : null,
     provedorPronto: (p) => provedorPronto(p as Provedor),
     root,
   });
