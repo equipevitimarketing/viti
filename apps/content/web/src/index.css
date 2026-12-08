@@ -571,3 +571,17 @@ input[type=url] { width: 100%; background: var(--fundo-2); border: 1px solid var
 .pub-autoria .campo { justify-self: stretch; font-size: 13px; }
 .pub-autoria .campo select, .pub-autoria .campo input, .pub-autoria .campo textarea { padding: 8px 10px; font-size: 14px; }
 .autoria-msg { font-size: 13px; color: var(--texto-2); border-left: 2px solid var(--vermelho); padding: 6px 10px; background: var(--fundo-2); border-radius: 0 8px 8px 0; }
+
+/* Clone e voz (Configurações, passo 2): conexão própria, clone e voz */
+.clone-bloco { display: grid; gap: 14px; }
+.clone-bloco .peca-topo { align-items: center; }
+.clone-situacao { font-size: 12px; font-weight: 700; letter-spacing: .02em; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); color: var(--texto-2); white-space: nowrap; }
+.clone-situacao.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.clone-situacao.aviso { color: var(--aviso); border-color: color-mix(in srgb, var(--aviso) 45%, transparent); }
+.clone-passo { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--linha); }
+.clone-passo.inativo { opacity: .55; }
+.clone-passo-topo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.clone-passo-topo h3 { font-size: 15px; margin: 0; }
+.clone-num { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--fundo-2); border: 1px solid var(--linha-forte); color: var(--texto); }
+.clone-vazio { font-size: 14px; margin: 0; }
+.clone-bloco .heygen-conexao { margin-bottom: 0; }

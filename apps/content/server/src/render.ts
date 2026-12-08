@@ -12,7 +12,8 @@ import { IMAGENS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import type { RoteiroVideo } from "./gerar/esquemas.js";
 import { printDaFonte } from "./video/fonte.js";
-import { baixar, chaveDoCliente, criarVideoClone, esperarVideo, gerarFala, heygenPronto, palavrasDoSrt } from "./video/heygen.js";
+import { baixar, criarVideoClone, esperarVideo, gerarFala, palavrasDoSrt } from "./video/heygen.js";
+import { credencialDaEmpresa } from "./video/credencial.js";
 import { duracaoDe, prepararPagina, renderizar, rodar, stills, type Clone, type Palavra, type Plano } from "./video/motor.js";
 
 type Render = { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string; heygenId?: string; montadoEm?: string };
@@ -40,8 +41,9 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   const avisos: string[] = [];
 
   const cfg = await db.configIA.findUnique({ where: { empresaId: p.empresaId } });
-  const chave = chaveDoCliente(cfg);
-  if (!heygenPronto(chave)) throw new Error("O clone ainda não foi conectado. Conecte em Configurações, passo 2 (Redes).");
+  // Só a conexão desta empresa (nunca a de outra empresa nem a da Viti).
+  const { chave } = await credencialDaEmpresa(p.empresaId, cfg);
+  if (!chave) throw new Error("Esta conta ainda não tem a conexão de vídeo própria. Configure em Configurações, passo 2 (Clone e voz).");
   if (modo === "clone" && !cfg?.heygenAvatarId) throw new Error("Escolha o clone em Configurações, passo 2 (Redes).");
   if (!cfg?.heygenVozId) throw new Error("Escolha a voz do clone em Configurações, passo 2 (Redes).");
 
