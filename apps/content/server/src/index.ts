@@ -931,10 +931,11 @@ const podeEditarMarca = (s: Sessao, empresaId: string) =>
   ehEquipe(s) || (s.papel === "cliente" && s.papelEmpresa === "dono" && s.empresaId === empresaId);
 
 async function marcaVisual(empresaId: string) {
-  const [guia, logo, empresa] = await Promise.all([
+  const [guia, logo, empresa, fotos] = await Promise.all([
     db.guiaMarca.findUnique({ where: { empresaId } }),
     db.materialMarca.findFirst({ where: { empresaId, papel: "logo" }, orderBy: { criadoEm: "desc" } }),
     coreDb.empresa.findUnique({ where: { id: empresaId }, select: { nome: true, linhaEditorial: true } }),
+    db.materialMarca.findMany({ where: { empresaId, papel: "foto" }, orderBy: { criadoEm: "asc" }, take: 12, select: { id: true } }),
   ]);
   const g = guia?.status === "pronto" ? (guia.guia as GuiaMarca) : null;
   const cor = g && /^#[0-9a-f]{6}$/i.test(g.corDestaque) ? g.corDestaque : null;
@@ -951,7 +952,8 @@ async function marcaVisual(empresaId: string) {
     modelo: c?.modelo ?? "automatico", nome: c?.nome || empresa?.nome || "", arroba: (c?.arroba ?? "").replace(/^@/, ""), verificado: !!c?.verificado,
     foto: c?.fotoPerfil ? `/api/marca/materiais/${c.fotoPerfil}/arquivo` : logoUrl,
   };
-  return { cor, claro, escuro, logo: logoUrl, perfil };
+  // Fotos do banco do cliente (capa do artigo usa uma delas).
+  return { cor, claro, escuro, logo: logoUrl, perfil, fotos: fotos.map((f) => `/api/marca/materiais/${f.id}/arquivo`) };
 }
 
 const TIPOS_ACEITOS: Record<string, string> = {

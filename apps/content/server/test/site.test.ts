@@ -132,3 +132,23 @@ test("descoberta: acha a lista do blog pelo id", async () => {
   const { idDaLista } = await import("../src/lib/publicarSite.js");
   assert.equal(idDaLista(ler("blog.html")), "edlist");
 });
+
+test("modelo: página sem artigo é recusada com motivo; artigo do blog é aceito; noindex não passa", async () => {
+  const { mioloDoModelo, montarPagina } = await import("../src/lib/site.js");
+  const r = mioloDoModelo(ler("politica.html"));
+  assert.ok("motivo" in r);
+  assert.ok(!("motivo" in mioloDoModelo(ler("artigo-modelo.html"))));
+  assert.throws(() => montarPagina(ler("politica.html"), { titulo: "t", metaDescricao: "d", slug: "s", resumo: "r", html: "", faq: [] },
+    { url: "https://x/s", dominio: "https://x", urlBlog: null, imagem: null, dataIso: "2026-12-07", dataTexto: "7", autor: null, nomeSite: "X" }), /não é uma página de artigo/);
+  const comNoindex = ler("artigo-modelo.html").replace("<head>", '<head><meta name="robots" content="noindex,follow">');
+  const p = montarPagina(comNoindex, { titulo: "t", metaDescricao: "d", slug: "s", resumo: "r", html: "<p>x</p>", faq: [] },
+    { url: "https://x/s", dominio: "https://x", urlBlog: null, imagem: null, dataIso: "2026-12-07", dataTexto: "7", autor: null, nomeSite: "X" });
+  assert.ok(!/noindex/.test(p));
+});
+
+test("descoberta: arquivo do artigo mais recente do blog pela regra do .htaccess", async () => {
+  const { arquivoDoPrimeiroArtigo } = await import("../src/lib/publicarSite.js");
+  const ht = ler("htaccess.txt") + "\nRewriteRule ^ia-para-escalar-vendas-distribuidora-de-autopecas/?$ /lp/ia-para-escalar-vendas-distribuidora-de-autopecas.html [L]\n";
+  assert.equal(arquivoDoPrimeiroArtigo(ler("blog.html"), "edlist", ht), "lp/ia-para-escalar-vendas-distribuidora-de-autopecas.html");
+  assert.equal(arquivoDoPrimeiroArtigo(ler("blog.html"), "edlist", ler("htaccess.txt")), null);
+});

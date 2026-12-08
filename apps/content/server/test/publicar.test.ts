@@ -25,6 +25,7 @@ beforeEach(() => {
     [`${RAIZ}/sitemap.xml`, fx("sitemap.xml")],
     [`${RAIZ}/lp/blog.html`, fx("blog.html")],
     [`${RAIZ}/lp/crm-para-advogados-whatsapp.html`, fx("artigo-modelo.html")],
+    [`${RAIZ}/lp/politicas-de-privacidade.html`, fx("politica.html")],
     [`${RAIZ}/wp-config.php`, "<?php"],
     [`${RAIZ}/wp-content/uploads/.keep`, ""],
   ]);
@@ -86,6 +87,21 @@ const cfg: ConfigSite = {
   sitemap: "sitemap.xml", pastaImagens: "wp-content/uploads", nomeSite: "Cliente", autor: "Fulano", categoria: "Artigos",
 };
 const artigo = { titulo: "Como vender mais com IA", metaDescricao: "Resumo curto.", slug: "como-vender-mais-com-ia", resumo: "Direto.", html: "<h2>Parte</h2><p>Texto.</p>", faq: [] };
+
+test("modelo configurado que não é artigo: usa o artigo mais recente do blog e não deixa noindex", async () => {
+  arquivos.set(`${RAIZ}/.htaccess`, fx("htaccess.txt").replace("RewriteRule ^crm", "RewriteRule ^ia-para-escalar-vendas-distribuidora-de-autopecas/?$ /lp/crm-para-advogados-whatsapp.html [L]\nRewriteRule ^politicas-de-privacidade/?$ /lp/politicas-de-privacidade.html [L]\nRewriteRule ^crm"));
+  const r = await publicarArtigo({ cfg: { ...cfg, modelo: "lp/politicas-de-privacidade.html" }, token: "TOKEN", artigo, capa: null, simular: true });
+  assert.match(r.etapas.find((e) => e.nome === "Ler os arquivos do site")!.detalhe!, /usei o artigo mais recente do blog/);
+});
+
+test("modelo que não é artigo e sem alternativa: para antes de gravar, com instrução", async () => {
+  await assert.rejects(publicarArtigo({ cfg: { ...cfg, modelo: "lp/politicas-de-privacidade.html" }, token: "TOKEN", artigo, capa: null }), (e: ErroPublicacao) => {
+    assert.match(e.message, /não é uma página de artigo.*escolha um artigo já publicado como modelo.*Nada foi alterado/s);
+    assert.doesNotMatch(e.message, /Erro inesperado/);
+    return true;
+  });
+  assert.equal(arquivos.get(`${RAIZ}/.htaccess`), fx("htaccess.txt"));
+});
 
 test("descobre pasta, modelo, blog e sitemap sozinho", async () => {
   const d = await descobrirSite({ host: "srv1.hospedagem.test", porta: 2083, usuario: "cliente", token: "TOKEN" }, SITE);

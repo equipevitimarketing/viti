@@ -6,7 +6,7 @@
 import { Cpanel, ErroCpanel, consultar, type CredCpanel } from "./cpanel.js";
 import {
   aplicarItemBlog, aplicarRotaHtaccess, aplicarSitemap, caminhoValido, datasDeHoje, escHtml, limparPasta, montarPagina,
-  rotasDoBloco, slugValido, urlsDoSitemap, type DadosArtigo,
+  ErroSite, mioloDoModelo, rotasDoBloco, slugValido, urlsDoSitemap, type DadosArtigo,
 } from "./site.js";
 
 export type ConfigSite = {
@@ -121,8 +121,23 @@ export async function publicarArtigo(opcoes: {
     ]);
     if (cfg.sitemap && sitemap === null) throw new ErroCpanel(`Não achei o sitemap em ${cfg.sitemap}. Ajuste em Configurações ou deixe o campo vazio.`);
     if (cfg.blog && blog === null) throw new ErroCpanel(`Não achei a página do blog em ${cfg.blog.arquivo}. Ajuste em Configurações ou deixe o campo vazio.`);
-    if (cfg.modelo && modeloSite === null) throw new ErroCpanel(`Não achei a página modelo em ${cfg.modelo}. Ajuste em Configurações.`);
-    marcar("Ler os arquivos do site", true);
+    // A página modelo precisa ser um artigo (com <article>/<main> e o <h1> dentro). Se a escolhida não for,
+    // tenta o artigo mais recente da lista do blog; se nenhum servir, para aqui sem mexer em nada.
+    let modeloUsado = cfg.modelo;
+    let modeloTexto = modeloSite;
+    if (cfg.modelo) {
+      const ok = modeloSite !== null && !("motivo" in mioloDoModelo(modeloSite));
+      if (!ok) {
+        const alt = blog && cfg.blog && htaccess !== null ? arquivoDoPrimeiroArtigo(blog, cfg.blog.listaId, htaccess) : null;
+        const altTexto = alt && alt !== cfg.modelo ? await cp.ler(...(Object.values(separar(juntar(raiz, alt))) as [string, string])) : null;
+        if (alt && altTexto && !("motivo" in mioloDoModelo(altTexto))) { modeloUsado = alt; modeloTexto = altTexto; }
+        else {
+          const motivo = modeloSite === null ? "não foi encontrada" : (mioloDoModelo(modeloSite) as { motivo: string }).motivo;
+          throw new ErroSite(`A página modelo /${cfg.modelo} ${motivo}. Em Configurações > Site / blog, clique em Alterar e escolha um artigo já publicado como modelo.`);
+        }
+      }
+    }
+    marcar("Ler os arquivos do site", true, modeloUsado ? `modelo: /${modeloUsado}${modeloUsado !== cfg.modelo ? ` (o modelo configurado /${cfg.modelo} não é um artigo; usei o artigo mais recente do blog)` : ""}` : undefined);
 
     marcar("Conferir se o endereço está livre", null);
     const nossa = cfg.rota === "htaccess" && htaccess !== null && rotasDoBloco(htaccess).some((r) => r.slug === slug);
@@ -152,7 +167,7 @@ export async function publicarArtigo(opcoes: {
     const pastaCapa = juntar(cfg.pastaImagens, datas.ano, datas.mes);
     const urlCapa = opcoes.capa ? `${dominio}/${pastaCapa}/${nomeCapa}` : null;
     if (!opcoes.capa) avisos.push("Sem imagem de capa: a página e o blog saem sem foto.");
-    const modelo = modeloSite ?? modeloPadrao(cfg.nomeSite, opcoes.corMarca ?? null, dominio);
+    const modelo = modeloTexto ?? modeloPadrao(cfg.nomeSite, opcoes.corMarca ?? null, dominio);
     const pagina = MARCA_VITI + "\n" + montarPagina(modelo.replace(MARCA_VITI + "\n", ""), artigo, {
       url, dominio, urlBlog: cfg.blog?.url ?? null, imagem: urlCapa, dataIso: datas.iso, dataTexto: datas.longa,
       autor: cfg.autor, nomeSite: cfg.nomeSite, palavraChave: opcoes.palavraChave,
@@ -250,7 +265,7 @@ export async function publicarArtigo(opcoes: {
     marcar("Conferir se o resto do site continua igual", true, `${base.size} páginas conferidas`);
     return { url, etapas, plano };
   } catch (e) {
-    const msg = e instanceof ErroCpanel ? e.message : `Erro inesperado: ${(e as Error).message}`;
+    const msg = e instanceof ErroCpanel || e instanceof ErroSite ? e.message : `Erro inesperado: ${(e as Error).message}`;
     const aberta = etapas.find((x) => x.ok === null);
     if (aberta) { aberta.ok = false; aberta.detalhe = msg; }
     let restaurado = false;
@@ -343,4 +358,17 @@ function idDaListaCom(html: string, tags: string): string | null {
     if (n >= 2 && (!melhor || n > melhor.n)) melhor = { id: m[2], n };
   }
   return melhor?.id ?? null;
+}
+
+// Arquivo do artigo mais recente da lista do blog (primeiro link da lista -> regra do .htaccess -> arquivo).
+export function arquivoDoPrimeiroArtigo(blogHtml: string, listaId: string, htaccess: string): string | null {
+  const abre = new RegExp(`\\bid=["']${listaId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["'][^>]*>`).exec(blogHtml);
+  if (!abre) return null;
+  const href = /href=["']([^"']+)["']/.exec(blogHtml.slice(abre.index, abre.index + 20_000))?.[1];
+  if (!href) return null;
+  let slug: string;
+  try { slug = new URL(href, "https://x.invalid").pathname.replace(/^\/+|\/+$/g, ""); } catch { return null; }
+  if (!/^[a-z0-9-]+$/.test(slug)) return null;
+  const m = new RegExp(`^\\s*RewriteRule\\s+\\^${slug}\\/?\\??\\$?\\s+\\/([A-Za-z0-9_\\-/]+\\.html)\\s`, "m").exec(htaccess);
+  return m ? m[1] : null;
 }
