@@ -32,7 +32,7 @@ function situacao(p: Item) {
     : publicadas ? `Publicada em parte: ${publicadas} de ${n} peças no ar.`
     : aprovadas === n && n ? 'Aprovada e não publicada. Aguardando a publicação.'
     : geradas === n && n ? `Não publicada. Aguardando aprovação (${aprovadas} de ${n} aprovadas).`
-    : 'Não publicada. A IA ainda está gerando as peças.'
+    : 'Não publicada. As peças ainda estão em produção.'
   const tom = erros ? 'erro' : publicadas === n && n ? 'publicada' : aprovadas === n && n ? 'aprovada' : 'pendente'
   return { etapas, n, texto, tom }
 }

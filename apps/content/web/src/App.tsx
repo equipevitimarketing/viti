@@ -90,7 +90,7 @@ export default function App() {
             <button className="btn pequeno" onClick={sairDaConta}>Voltar para a Viti</button>
           </div>
         )}
-        {eu.demo && <div className="aviso-demo">Modo demonstração: sem a chave da API do Claude, o painel usa o conteúdo do Piloto 01 como exemplo.</div>}
+        {eu.demo && eu.papel !== 'cliente' && <div className="aviso-demo">Modo demonstração: sem a chave de produção no servidor, o painel usa o conteúdo do Piloto 01 como exemplo.</div>}
         <Routes>
           {areaAdmin ? <>
             <Route path="/" element={<Contas podeGerir={adminMais} aoEntrar={entrarNaConta} />} />

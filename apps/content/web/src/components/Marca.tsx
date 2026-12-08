@@ -13,13 +13,13 @@ type Dados = { podeEditar: boolean; materiais: Material[]; guia: { status: strin
 const PAPEIS: { id: string; nome: string; dica: string; aceita: string }[] = [
   { id: 'documento', nome: 'Documentos', dica: 'Manual da marca, apresentação, briefing (PDF, Word, TXT)', aceita: '.pdf,.docx,.txt,.md' },
   { id: 'logo', nome: 'Logo', dica: 'PNG com fundo transparente, versão para fundo escuro', aceita: '.png,.jpg,.jpeg,.webp' },
-  { id: 'foto', nome: 'Fotos para os slides', dica: 'Equipe, espaço, produto. A IA escolhe entre elas', aceita: '.png,.jpg,.jpeg,.webp' },
+  { id: 'foto', nome: 'Fotos para os slides', dica: 'Equipe, espaço, produto. Escolhemos entre elas a cada peça', aceita: '.png,.jpg,.jpeg,.webp' },
   { id: 'referencia', nome: 'Peças de referência', dica: 'Posts e carrosséis que o cliente gosta, como imagem ou PDF', aceita: '.png,.jpg,.jpeg,.webp,.pdf' },
 ]
 const NOME_PAPEL: Record<string, string> = { documento: 'Documento', logo: 'Logo', foto: 'Foto', referencia: 'Referência', texto: 'Texto' }
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
-// Identidade da marca: materiais do cliente e o guia que a IA aprende deles.
+// Identidade da marca: materiais do cliente e o guia aprendido deles.
 export default function Marca({ empresaId }: { empresaId: string }) {
   const [d, setD] = useState<Dados | null>(null)
   const [papel, setPapel] = useState('documento')
@@ -77,7 +77,7 @@ export default function Marca({ empresaId }: { empresaId: string }) {
         {d.podeEditar && <button className="btn pequeno primario" disabled={aprendendo || !d.materiais.length} onClick={aprender}>
           {g ? 'Aprender de novo' : 'Aprender com os materiais'}</button>}
       </div>
-      <p className="sub" style={{ fontSize: 14 }}>Envie o manual da marca, o logo, fotos, peças que o cliente gosta e textos escritos por ele. A IA estuda tudo e passa a escrever e montar as peças no padrão do cliente: tom, palavras, cores, logo e fotos.</p>
+      <p className="sub" style={{ fontSize: 14 }}>Envie o manual da marca, o logo, fotos, peças que o cliente gosta e textos escritos por ele. A plataforma estuda tudo e passa a escrever e montar as peças no padrão do cliente: tom, palavras, cores, logo e fotos.</p>
 
       {d.podeEditar && (
         <div className="marca-envio">
@@ -117,7 +117,7 @@ export default function Marca({ empresaId }: { empresaId: string }) {
       {aprendendo && <div className="carregando">Estudando os materiais. Leva de 1 a 3 minutos.</div>}
       {g && !aprendendo && (
         <div className="guia">
-          <div className="rotulo">O que a IA aprendeu</div>
+          <div className="rotulo">O que aprendemos da marca</div>
           <p><strong>{g.resumo}</strong></p>
           <div className="guia-grade">
             <div><div className="rotulo">Tom de voz</div><p>{g.tomDeVoz}</p></div>

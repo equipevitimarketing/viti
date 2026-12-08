@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { gravarRascunho, lerRascunho } from '../lib/rascunho'
 import { useParams } from 'react-router-dom'
 import { api } from '../api'
@@ -6,22 +6,25 @@ import type { Empresa } from './Clientes'
 import Usuarios from './Usuarios'
 import { CampoTexto } from '../components/Microfone'
 import Marca from '../components/Marca'
-import ConfigIA from '../components/ConfigIA'
-import ConfigClone from '../components/Clone'
 import PadraoReels from '../components/PadraoReels'
 import Redes from '../components/Redes'
 import PadraoCarrossel from '../components/PadraoCarrossel'
+
+// Telas só do root: carregadas à parte, para não irem no pacote que o cliente baixa.
+const ConfigIA = lazy(() => import('../components/ConfigIA'))
+const ConfigClone = lazy(() => import('../components/Clone'))
 
 const PASSOS = [
   { n: 1, nome: 'Dados e aprovação', dica: 'Site do cliente e como as peças são liberadas' },
   { n: 2, nome: 'Redes', dica: 'Marque os canais e conecte cada um sem sair daqui' },
   { n: 3, nome: 'Linha editorial', dica: 'Tom de voz, público, pilares e CTA de sempre' },
-  { n: 4, nome: 'Identidade da marca', dica: 'Padrão de carrossel, documentos, logo, fotos e referências para a IA aprender' },
-  { n: 5, nome: 'Inteligência artificial', dica: 'Qual modelo do Claude cuida de cada etapa' },
+  { n: 4, nome: 'Identidade da marca', dica: 'Padrão de carrossel, documentos, logo, fotos e referências da marca' },
+  { n: 5, nome: 'Configuração avançada', dica: 'Ajustes internos da produção. Visível só para o root da Viti', soRoot: true },
   { n: 6, nome: 'Usuários', dica: 'Quem do cliente acessa a plataforma' },
 ]
 
 // Configuração do cliente em passos numerados. O dono do cliente vê esta mesma tela para a própria empresa.
+// O passo de IA (modelos, apresentador e voz) só existe para o root da Viti; o servidor também recusa os outros perfis.
 export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: string; papel: string } }) {
   const params = useParams()
   const id = idFixo ?? params.id!
@@ -32,6 +35,9 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
   useEffect(() => { const n = lerRascunho<number>(`passo:${id}`); if (n !== null) setAbertoBruto(n) }, [id])
   useEffect(() => { api<Empresa>(`/api/empresas/${id}`).then(setE) }, [id])
   if (!e) return null
+  const passos = PASSOS.filter((p) => !p.soRoot || eu.papel === 'root')
+  const numero = (n: number) => passos.findIndex((p) => p.n === n) + 1
+  const proximo = (n: number) => passos[passos.findIndex((p) => p.n === n) + 1]?.n
 
   const l = e.linhaEditorial ?? {}
   const setL = (campo: string, valor: unknown) => setE((x) => x && { ...x, linhaEditorial: { ...(x.linhaEditorial ?? {}), [campo]: valor } })
@@ -47,7 +53,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
     setAberto(n)
     requestAnimationFrame(() => document.getElementById(`passo-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
-  const continuar = (n: number) => n < PASSOS.length && <button type="button" className="btn" onClick={() => ir(n + 1)}>Continuar para o passo {n + 1}</button>
+  const continuar = (n: number) => { const p = proximo(n); return p !== undefined && <button type="button" className="btn" onClick={() => ir(p)}>Continuar para o passo {numero(p)}</button> }
 
   const salvarLinha = async (linha: Record<string, unknown>) => { await api(`/api/empresas/${id}`, { metodo: 'PATCH', corpo: { linhaEditorial: linha } }); setE((x: any) => ({ ...x, linhaEditorial: linha })) }
   const corpo: Record<number, React.ReactNode> = {
@@ -60,7 +66,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
           <label className="check"><input type="radio" checked={e.aprovacao === 'direto'} onChange={() => setE({ ...e, aprovacao: 'direto' })} /> Publicar direto, sem revisão</label>
         </div>
       </div>
-      <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(2)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
+      <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(proximo(1) ?? 1)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
     2: <><Redes empresaId={id} /><div className="acoes">{continuar(2)}</div></>,
     3: <>
@@ -70,10 +76,10 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       <label className="campo">CTA padrão<input type="text" value={l.ctaPadrao ?? ''} onChange={(x) => setL('ctaPadrao', x.target.value)} /></label>
       <label className="campo">Evitar<CampoTexto rows={2} valor={l.evitar ?? ''} aoMudar={(v) => setL('evitar', v)} placeholder="Palavras, promessas ou temas que a marca não usa" /></label>
       <label className="campo">Hashtags da marca (sem #, separadas por espaço)<input type="text" value={(l.hashtags ?? []).join(' ')} onChange={(x) => setL('hashtags', x.target.value.split(/\s+/).filter(Boolean))} /></label>
-      <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(4)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
+      <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(proximo(3) ?? 3)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
     4: <><PadraoCarrossel e={e} aoSalvar={salvarLinha} /><PadraoReels e={e} aoSalvar={salvarLinha} /><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
-    5: <><ConfigIA empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
+    5: eu.papel === 'root' && <Suspense fallback={null}><ConfigIA empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(5)}</div></Suspense>,
     6: <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />,
   }
 
@@ -81,12 +87,12 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
     <>
       <div className="topo"><div><div className="eyebrow">{idFixo ? 'Configurações' : 'Cliente'}</div><h1>{e.nome}</h1><p className="sub">Siga os passos na ordem. Tudo é feito aqui dentro, e dá para voltar a qualquer passo depois.</p></div></div>
       <div className="passos-nav">
-        {PASSOS.map((p) => <button key={p.n} type="button" className={`passo-nav${aberto === p.n ? ' atual' : ''}`} onClick={() => ir(p.n)}><span className="passo-n">{p.n}</span>{p.nome}</button>)}
+        {passos.map((p) => <button key={p.n} type="button" className={`passo-nav${aberto === p.n ? ' atual' : ''}`} onClick={() => ir(p.n)}><span className="passo-n">{numero(p.n)}</span>{p.nome}</button>)}
       </div>
-      {PASSOS.map((p) => (
+      {passos.map((p) => (
         <section key={p.n} id={`passo-${p.n}`} className={`cartao passo${aberto === p.n ? ' aberto' : ''}`}>
           <button type="button" className="passo-cab" onClick={() => setAberto(aberto === p.n ? 0 : p.n)}>
-            <span className="passo-n">{p.n}</span>
+            <span className="passo-n">{numero(p.n)}</span>
             <div style={{ flex: 1 }}><h2>{p.nome}</h2><p className="sub">{p.dica}</p></div>
             <span className="rotulo">{aberto === p.n ? 'Fechar' : 'Abrir'}</span>
           </button>

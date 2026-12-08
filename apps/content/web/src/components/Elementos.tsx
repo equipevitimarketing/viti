@@ -1,5 +1,5 @@
 // Biblioteca Motion Fino: ilustrações de linha fina desenhadas nas cores da marca (--cor).
-// O Claude escolhe o elemento de cada slide e manda os dados em itens. Medidas em px do slide de 1080.
+// O redator escolhe o elemento de cada slide e manda os dados em itens. Medidas em px do slide de 1080.
 import type { CSSProperties } from 'react'
 
 export type ElementoSlide = 'nenhum' | 'grafico' | 'fluxo' | 'conversa' | 'chips' | 'pessoas' | 'relogio' | 'escala' | 'comparacao'

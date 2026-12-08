@@ -7,7 +7,7 @@ const NOME_CENA: Record<string, string> = {
   destaque_fonte: 'Destaque da fonte', mostrar_imagem: 'Imagem do fato', cta: 'Chamada',
 }
 
-// Vídeo de opinião (clone) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
+// Vídeo de opinião (com o apresentador) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
 export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovada }: { peca: Peca; podeAprovar: boolean; aoMudar: () => void; legendaAprovada: boolean }) {
   const [painel, setPainel] = useState<'ajuste' | 'refazer' | null>(null)
   const [pedido, setPedido] = useState('')
@@ -18,7 +18,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
   const roteiro = c?.roteiro
   const pronto = r?.status === 'pronto' && r.video
   const andamento = ['na_fila', 'gerando'].includes(peca.status)
-  // nova versão pedida: o roteiro antigo ainda está salvo até o Claude escrever o novo
+  // nova versão pedida: o roteiro antigo ainda está salvo até o novo ficar pronto
   const escrevendo = andamento && (!roteiro || !r || r.status === 'pronto' || r.status === 'erro')
 
   const acao = async (url: string, corpo?: unknown) => {
@@ -31,7 +31,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
     confirm(rede === 'instagram' ? 'Publicar este vídeo como Reels no Instagram agora, com a legenda aprovada?' : 'Publicar este vídeo na Página do Facebook agora, com a legenda aprovada?') &&
     acao(`/api/pecas/${peca.id}/publicar-video`, { rede })
 
-  const titulo = c?.modo === 'clone' ? 'Vídeo de opinião com o clone' : c?.modo === 'narrado' ? 'Vídeo narrado' : 'Vídeo'
+  const titulo = c?.modo === 'clone' ? 'Vídeo de opinião' : c?.modo === 'narrado' ? 'Vídeo narrado' : 'Vídeo'
 
   return (
     <div className="cartao peca">
@@ -45,7 +45,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
           <div className="acoes">
             {pronto && <a className="btn pequeno" href={`/api/pecas/${peca.id}/video?baixar=1`}>Baixar MP4</a>}
             {peca.status !== 'aprovada' && peca.status !== 'publicada' && <>
-              <button className="btn pequeno" disabled={ocupado} title="Monta de novo com o mesmo roteiro (ex.: depois de trocar o clone)" onClick={() => acao(`/api/pecas/${peca.id}/remontar`)}>Montar de novo</button>
+              <button className="btn pequeno" disabled={ocupado} title="Monta de novo com o mesmo roteiro" onClick={() => acao(`/api/pecas/${peca.id}/remontar`)}>Montar de novo</button>
               <button className="btn pequeno" disabled={ocupado} onClick={() => setPainel((v) => (v === 'refazer' ? null : 'refazer'))}>Refazer</button>
               <button className="btn pequeno" disabled={ocupado} onClick={() => setPainel((v) => (v === 'ajuste' ? null : 'ajuste'))}>Pedir ajuste</button>
             </>}
@@ -95,7 +95,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
 
       {painel && (
         <div className="ajuste">
-          <p className="sub" style={{ fontSize: 13 }}>{painel === 'refazer' ? 'O roteiro atual é descartado e o Claude escreve outro do zero; o vídeo é montado de novo (usa créditos do HeyGen).' : 'O Claude ajusta o roteiro e as cenas e o vídeo é montado de novo (usa créditos do HeyGen).'}</p>
+          <p className="sub" style={{ fontSize: 13 }}>{painel === 'refazer' ? 'O roteiro atual é descartado, outro é escrito do zero e o vídeo é montado de novo.' : 'O roteiro e as cenas são ajustados e o vídeo é montado de novo.'}</p>
           <CampoTexto rows={3} autoFocus valor={pedido} aoMudar={setPedido} placeholder="Ex.: gancho mais forte, cite o número do processo que está na matéria, menos telas cheias." />
           <div className="acoes">
             {painel === 'ajuste'

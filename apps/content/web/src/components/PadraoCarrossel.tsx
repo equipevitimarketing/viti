@@ -67,7 +67,7 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
           <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={c.verificado} onChange={(x) => mudar({ verificado: x.target.checked })} /> Mostrar selo de verificado</label>
         </div>
       )}
-      {!temFotoPessoa && <div className="erro-msg" style={{ fontSize: 13 }}>A capa precisa de uma pessoa. Envie fotos do dono em "Fotos para os slides", logo abaixo, para a IA usar na capa.</div>}
+      {!temFotoPessoa && <div className="erro-msg" style={{ fontSize: 13 }}>A capa precisa de uma pessoa. Envie fotos do dono em "Fotos para os slides", logo abaixo, para usar na capa.</div>}
       <div className="acoes"><button type="button" className="btn primario" disabled={salvo} onClick={salvar}>{salvo ? 'Formato salvo' : 'Salvar formato'}</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </div>
   )

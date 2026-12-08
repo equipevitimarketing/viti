@@ -9,7 +9,7 @@ import { FORMATOS } from '../components/PadraoCarrossel'
 type Formatos = Record<string, { nome: string; formatos: Record<string, string>; ativo: boolean; motivo?: string }>
 
 const PERGUNTAS = [
-  { campo: 'tema', titulo: 'Sobre o que vamos falar?', dica: 'Tema e ângulo. Ex.: IA para escalar vendas de distribuidora de autopeças sem contratar mais vendedores.' },
+  { campo: 'tema', titulo: 'Sobre o que vamos falar?', dica: 'Tema e ângulo. Ex.: como escalar vendas de distribuidora de autopeças sem contratar mais vendedores.' },
   { campo: 'publico', titulo: 'Para quem?', dica: 'Nicho e decisor. Ex.: dono ou diretor comercial de distribuidora de autopeças.' },
   { campo: 'cta', titulo: 'Qual é a chamada final?', dica: 'O padrão é levar ao artigo publicado. Comentar uma palavra só entra se você escolher aqui.' },
   { campo: 'material', titulo: 'Que prova ou material temos?', dica: 'Dados do dashboard, case anonimizado, links de estudos, anotações. Só o que estiver aqui vira número nas peças.' },
@@ -39,7 +39,7 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
   const [papelAnexo, setPapelAnexo] = useState('midia')
   const [pendentes, setPendentes] = useState<{ papel: string; arquivo: File }[]>([])
   const [instrucoes, setInstrucoes] = useState('')
-  // Vídeo: com o clone (opinião), narrado (voz + motion + print fixado) ou gravado pelo cliente
+  // Vídeo: com o apresentador (opinião), narrado (voz + motion + print fixado) ou gravado pelo cliente
   const [videoModo, setVideoModo] = useState<'automatico' | 'clone' | 'narrado' | 'gravado'>('automatico')
   const [formatoCarrossel, setFormatoCarrossel] = useState('automatico')
   const [fonte, setFonte] = useState({ url: '', veiculo: '', titulo: '', data: '' })
@@ -168,11 +168,11 @@ export default function Nova({ eu, conta }: { eu: Eu; conta?: { id: string; nome
       {temVideo && (
         <div className="cartao identidade" style={{ marginBottom: 24 }}>
           <div><h2 style={{ marginBottom: 4 }}>Vídeo</h2>
-            <p className="sub" style={{ fontSize: 14 }}>O Claude escreve o roteiro, o HeyGen gera a voz (e o clone), e o painel monta o vídeo 9:16 com legenda palavra por palavra, motion e o print do fato com crédito.</p></div>
+            <p className="sub" style={{ fontSize: 14 }}>O roteiro sai das suas respostas e o vídeo 9:16 chega montado, com narração, legenda palavra por palavra, motion e o print do fato com crédito.</p></div>
           <div className="modos-video">
             {([
-              ['automatico', 'Automático', 'Segue o padrão das Configurações: opinião sobre um fato sai com o clone; nos outros, reveza clone e narrado.'],
-              ['clone', 'Opinião com o meu clone', 'O fato ocupa o fundo e o seu clone comenta, recortado no canto, com legenda.'],
+              ['automatico', 'Automático', 'Segue o padrão das Configurações: opinião sobre um fato sai com você em cena; nos outros, reveza com o narrado.'],
+              ['clone', 'Opinião com você em cena', 'O fato ocupa o fundo e você comenta, recortado no canto, com legenda.'],
               ['narrado', 'Narrado com motion', 'Sua voz narra; o print da notícia fica fixado e as animações ilustram a fala.'],
               ['gravado', 'Vou gravar e enviar', 'Você envia o vídeo bruto depois, na tela da produção.'],
             ] as const).map(([id, nome, dica]) => (

@@ -11,7 +11,7 @@ async function postar(pecaId: string, fd: FormData) {
   if (!r.ok) throw new ErroApi(r.status, c.erro ?? 'Não deu para enviar')
 }
 
-// Lê a duração e tira 4 quadros do vídeo no navegador, para a IA "ver" o insight sem processar o vídeo inteiro.
+// Lê a duração e tira 4 quadros do vídeo no navegador, para a produção "ver" o insight sem processar o vídeo inteiro.
 function quadrosDoVideo(f: File): Promise<{ duracao: number; quadros: Blob[] }> {
   return new Promise((ok) => {
     const v = document.createElement('video')
