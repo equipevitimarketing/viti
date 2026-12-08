@@ -62,7 +62,7 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   }
 
   // 2. Voz com tempo por palavra (e o clone falando exatamente esse áudio)
-  await etapa(peca.id, { status: "montando", etapa: "Gerando a voz no HeyGen" });
+  await etapa(peca.id, { status: "montando", etapa: "Preparando a narração" });
   let palavras: Palavra[] = [];
   let voz = path.join(dir, "voz.mp3");
   let clone: Clone | null = null;
@@ -80,7 +80,7 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   }
 
   if (modo === "clone") {
-    await etapa(peca.id, { status: "montando", etapa: "Pedindo o clone ao HeyGen" });
+    await etapa(peca.id, { status: "montando", etapa: "Preparando o apresentador" });
     const pedido = { avatarId: cfg.heygenAvatarId!, titulo: `VitiCONTENT · ${p.titulo || p.tema}`, ...(audioUrl ? { audioUrl } : { texto: r.fala, vozId: cfg.heygenVozId }) };
     let criado: { id: string; formato: string };
     try { criado = await criarVideoClone({ ...pedido, transparente: true }); }
@@ -89,8 +89,8 @@ async function montar({ pecaId, versao }: TarefaVideo) {
       if (!/matting|webm|output_format|transparent|background/i.test((e as Error).message)) throw e;
       criado = await criarVideoClone({ ...pedido, transparente: false });
     }
-    await etapa(peca.id, { status: "montando", etapa: "O HeyGen está gerando o clone", heygenId: criado.id });
-    const pronto = await esperarVideo(criado.id, (min) => etapa(peca.id, { status: "montando", etapa: `O HeyGen está gerando o clone (${Math.round(min)} min)` }));
+    await etapa(peca.id, { status: "montando", etapa: "Gravando o apresentador", heygenId: criado.id });
+    const pronto = await esperarVideo(criado.id, (min) => etapa(peca.id, { status: "montando", etapa: `Gravando o apresentador (${Math.round(min)} min)` }));
     const alpha = criado.formato === "webm";
     const arq = path.join(dir, alpha ? "clone.webm" : "clone.mp4");
     await baixar(pronto.video_url!, arq);

@@ -180,7 +180,7 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
               <p className="sub" style={{ fontSize: 13, margin: 0 }}>{parcial ? `Só ${alvo} muda${escolhidos.length > 1 ? 'm' : ''}. Os outros slides ficam exatamente como estão.` : 'Escolha um ou mais slides para mudar só eles, ou deixe no carrossel inteiro.'}</p>
             </div>
           )}
-          {painel === 'refazer' && <p className="sub" style={{ fontSize: 13 }}>{parcial ? `${alvo.charAt(0).toUpperCase() + alvo.slice(1)} é recriado do zero.` : 'A versão atual é descartada e a IA cria outra peça do zero.'} Escreva o que a nova precisa ter, ou deixe vazio para uma versão totalmente diferente.</p>}
+          {painel === 'refazer' && <p className="sub" style={{ fontSize: 13 }}>{parcial ? `${alvo.charAt(0).toUpperCase() + alvo.slice(1)} é recriado do zero.` : 'A versão atual é descartada e outra peça é criada do zero.'} Escreva o que a nova precisa ter, ou deixe vazio para uma versão totalmente diferente.</p>}
           <CampoTexto rows={3} autoFocus valor={pedido} aoMudar={setPedido}
             placeholder={painel === 'refazer' ? 'Ex.: abra com uma história de cliente, use fundo claro e 2 fotos da equipe, menos texto por slide.' : 'O que mudar? Ex.: tire o espaço vazio dos slides 2 e 6, deixe o gancho mais direto.'} />
           <InsightsPeca pecaId={peca.id} />

@@ -44,6 +44,8 @@ export async function pdfDosSlides(jpegs: Buffer[]) {
     const pg = pdf.addPage([img.width, img.height]);
     pg.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
   }
+  // Sigilo: o PDF publicado não leva nome de biblioteca nem de ferramenta nos metadados.
+  pdf.setProducer(""); pdf.setCreator("");
   return Buffer.from(await pdf.save());
 }
 

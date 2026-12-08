@@ -29,6 +29,7 @@ import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { modoDemo } from "./gerar/claude.js";
 import { registrarSite } from "./rotasSite.js";
+import { ERRO_CLIENTE, ehRoot, limparParaCliente, sessaoDaEquipe } from "./lib/sigilo.js";
 
 // O retorno do login das redes traz code e state na URL: o log guarda só o caminho.
 const semSegredo = (url: string) => (url.startsWith("/api/redes/") ? url.split("?")[0] : url);
@@ -36,15 +37,22 @@ const app = Fastify({
   logger: { level: "info", serializers: { req: (r) => ({ method: r.method, url: semSegredo(r.url), host: r.host, remoteAddress: r.ip }) } },
   trustProxy: true,
 });
-await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "https://*.fbcdn.net", "https://*.cdninstagram.com", "https://*.heygen.ai", "https://*.heygen.com", "https://*.cloudfront.net"], "media-src": ["'self'", "https://*.heygen.ai", "https://*.heygen.com", "https://*.cloudfront.net"] } } });
+// Nenhum fornecedor de vídeo aparece na política: as prévias da tela do root passam pelo próprio servidor.
+await app.register(helmet, { contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "https://*.fbcdn.net", "https://*.cdninstagram.com"], "media-src": ["'self'"] } } });
 // Vídeo bruto pode ser grande; os outros tipos têm limite próprio checado na rota.
 const LIMITE_VIDEO = 500 * 1024 * 1024;
 await app.register(multipart, { limits: { fileSize: LIMITE_VIDEO, files: 10 } });
 // Dado inválido vira 400 com mensagem curta, não 500.
-app.setErrorHandler((err, _req, rep) => {
+app.setErrorHandler((err, req, rep) => {
   if (err instanceof z.ZodError) return rep.code(400).send({ erro: "Dados inválidos: " + err.issues.map((i) => i.message).join("; ") });
+  // Erro inesperado: o cliente vê uma mensagem neutra; o detalhe fica no log e para a equipe.
+  const status = (err as { statusCode?: number }).statusCode ?? 500;
+  if (status >= 500 && !sessaoDaEquipe(req.user as { papel?: string } | undefined)) { req.log.error(err); return rep.code(status).send({ erro: ERRO_CLIENTE }); }
   return rep.send(err);
 });
+// Sigilo: toda resposta para cliente passa pela limpeza dos campos de operação (erros, andamento, avisos).
+app.addHook("preSerialization", async (req, _rep, payload) =>
+  sessaoDaEquipe(req.user as { papel?: string } | undefined) ? payload : limparParaCliente(payload));
 await registrarContas(app, { extrasEu: () => ({ demo: modoDemo(), sistema: "content" }) });
 
 // Busca a produção já checando se quem pede pode ver esse cliente. Sem acesso = 404, para não revelar que existe.
@@ -646,23 +654,38 @@ app.post("/api/pecas/:id/publicar-video", { preHandler: exigeLogin }, async (req
 });
 
 // --- Clone e voz do HeyGen por cliente ---
+const HOSTS_FOTO = /(^|\.)(heygen\.ai|heygen\.com|cloudfront\.net)$/i;
+app.get("/api/heygen-foto", { preHandler: exigeLogin }, async (req, rep) => {
+  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
+  let url: URL;
+  try { url = new URL(String((req.query as { u?: string }).u ?? "")); } catch { return rep.code(400).send({ erro: "Endereço inválido" }); }
+  if (url.protocol !== "https:" || !HOSTS_FOTO.test(url.hostname)) return rep.code(400).send({ erro: "Endereço inválido" });
+  const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const tipo = r?.headers.get("content-type") ?? "";
+  if (!r?.ok || !tipo.startsWith("image/")) return rep.code(502).send({ erro: "Foto indisponível" });
+  const dados = Buffer.from(await r.arrayBuffer());
+  if (dados.length > 10 * 1024 * 1024) return rep.code(502).send({ erro: "Foto indisponível" });
+  return rep.header("Content-Type", tipo).header("Cache-Control", "private, max-age=3600").send(dados);
+});
+// Só o root da Viti vê e altera (os outros recebem 404, como se a rota não existisse).
 app.get("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };
-  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
   const c = await db.configIA.findUnique({ where: { empresaId } });
   const escolha = { avatarId: c?.heygenAvatarId ?? null, avatarNome: c?.heygenAvatarNome ?? null, vozId: c?.heygenVozId ?? null, vozNome: c?.heygenVozNome ?? null };
-  const podeEditar = podeEditarMarca(req.user, empresaId);
+  const podeEditar = true;
   if (!heygenPronto()) return { pronto: false, podeEditar, escolha, avatares: [], vozes: [] };
   try {
     const [avatares, vozes] = await Promise.all([listarAvatares(), listarVozes()]);
-    return { pronto: true, podeEditar, escolha, avatares, vozes };
+    // Fotos dos avatares passam pelo servidor (a página não carrega nada do fornecedor).
+    return { pronto: true, podeEditar, escolha, avatares: avatares.map((a) => ({ ...a, foto: a.foto ? `/api/heygen-foto?u=${encodeURIComponent(a.foto)}` : null })), vozes };
   } catch (e) {
     return { pronto: true, podeEditar, escolha, avatares: [], vozes: [], erro: (e as Error).message };
   }
 });
 app.put("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };
-  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Sem permissão" });
+  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
   const d = z.object({ avatarId: z.string().max(120).nullable(), avatarNome: z.string().max(200).nullable(), vozId: z.string().max(120).nullable(), vozNome: z.string().max(200).nullable() }).parse(req.body);
   const data = { heygenAvatarId: d.avatarId, heygenAvatarNome: d.avatarNome, heygenVozId: d.vozId, heygenVozNome: d.vozNome };
   await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
@@ -728,19 +751,20 @@ app.post("/api/pecas/:id/anexos", { preHandler: exigeLogin }, async (req, rep) =
 });
 
 // --- Modelo da IA por cliente (Configurações) ---
+// Só o root da Viti vê e altera. Cliente (mesmo dono), editor e admin da equipe recebem 404.
 app.get("/api/ia/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };
-  if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
   const c = await db.configIA.findUnique({ where: { empresaId } });
   return {
-    modelos: MODELOS, padrao: MODELO, podeEditar: podeEditarMarca(req.user, empresaId),
+    modelos: MODELOS, padrao: MODELO, podeEditar: true,
     texto: c?.modeloTexto ?? null, marca: c?.modeloMarca ?? null, video: c?.modeloVideo ?? null,
   };
 });
 
 app.put("/api/ia/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
   const { empresaId } = req.params as { empresaId: string };
-  if (!podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
   const m = z.enum(IDS_MODELOS).nullable();
   const d = z.object({ texto: m, marca: m, video: m }).parse(req.body);
   const data = { modeloTexto: d.texto, modeloMarca: d.marca, modeloVideo: d.video };

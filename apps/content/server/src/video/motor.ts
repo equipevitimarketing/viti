@@ -110,7 +110,10 @@ export async function renderizar(o: { dir: string; plano: Plano; voz: string; cl
     filtro += `;[${ia}:a]aresample=48000,aformat=channel_layouts=stereo,apad[voz];[voz][${ia + 1}:a]amix=inputs=2:normalize=0:duration=longest,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]`;
     args.push("-filter_complex", filtro, "-map", "[v]", "-map", "[a]", "-t", plano.duracao.toFixed(3),
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", String(FPS),
-      "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", o.saida);
+      "-c:a", "aac", "-b:a", "192k",
+      // Sigilo: o arquivo entregue não leva metadados das fontes nem a marca do codificador.
+      "-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
+      "-movflags", "+faststart", o.saida);
 
     const ff = spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"] });
     let erroFf = "";
@@ -125,6 +128,6 @@ export async function renderizar(o: { dir: string; plano: Plano; voz: string; cl
     ff.stdin.end();
     await fim;
     // capa: quadro do vídeo final (com o clone) logo depois do gancho entrar
-    await rodar("ffmpeg", ["-v", "error", "-y", "-ss", String(Math.min(plano.fimFala, 1.5)), "-i", o.saida, "-frames:v", "1", "-q:v", "3", o.capa]);
+    await rodar("ffmpeg", ["-v", "error", "-y", "-ss", String(Math.min(plano.fimFala, 1.5)), "-i", o.saida, "-frames:v", "1", "-q:v", "3", "-map_metadata", "-1", "-fflags", "+bitexact", o.capa]);
   } finally { await browser.close(); }
 }
