@@ -16,7 +16,8 @@ import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, 
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
 import { paginasLinkedin, pdfDosSlides, publicarLinkedin, textoLinkedin } from "./lib/linkedin.js";
 import { contaInstagram, contasMeta, lerSignedRequest, paginaMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook, renovarInstagram, type Via } from "./lib/meta.js";
-import { chaveDoCliente, conta as contaHeygen, heygenPronto, listarAvatares, listarVozes } from "./video/heygen.js";
+import { conta as contaHeygen, listarAvatares, listarVozes } from "./video/heygen.js";
+import { SEM_ESCOLHA, credencialDaEmpresa, limparEscolhasSemConexao } from "./video/credencial.js";
 import { IDS_REDES, PROVEDORES, REDES, cifrar, decifrar, dadosDaConta, provedorPronto, trocarCodigo, urlAutorizacao, urlRetorno, type Provedor } from "./lib/redes.js";
 import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
@@ -149,7 +150,8 @@ async function decidirVideoModo(empresaId: string, linha: unknown, escolha: stri
   if (modo === "gravado") return null;
   if (modo === "clone" || modo === "narrado") return modo;
   const cfg = await db.configIA.findUnique({ where: { empresaId } });
-  if (!cfg?.heygenVozId) return null;
+  // Sem conexão de vídeo própria (nunca a de outra empresa), não há voz nem clone.
+  if (!cfg?.heygenVozId || !(await credencialDaEmpresa(empresaId, cfg)).chave) return null;
   if (!cfg.heygenAvatarId) return "narrado";
   if (fonte?.url || fonte?.titulo) return "clone";
   const ultimo = await db.producao.findFirst({ where: { empresaId, videoModo: { not: null } }, orderBy: { criadoEm: "desc" }, select: { videoModo: true } });
@@ -860,40 +862,69 @@ app.get("/api/heygen-foto", { preHandler: exigeLogin }, async (req, rep) => {
   return rep.header("Content-Type", tipo).header("Cache-Control", "private, max-age=3600").send(dados);
 });
 // Só o root da Viti vê e altera (os outros recebem 404, como se a rota não existisse).
-app.get("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+// Isolamento: cada empresa usa só a própria conexão (credencial.ts). A resposta nunca traz a chave,
+// e a tela de um cliente sem conexão mostra "não configurado", sem citar a conta da Viti.
+async function empresaDoClone(req: FastifyRequest, rep: any) {
+  if (!ehRoot(req.user)) { rep.code(404).send({ erro: "Não encontrado" }); return null; }
   const { empresaId } = req.params as { empresaId: string };
-  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
-  const c = await db.configIA.findUnique({ where: { empresaId } });
-  const escolha = { avatarId: c?.heygenAvatarId ?? null, avatarNome: c?.heygenAvatarNome ?? null, vozId: c?.heygenVozId ?? null, vozNome: c?.heygenVozNome ?? null };
-  const podeEditar = true;
-  const chave = chaveDoCliente(c);
-  // De quem é a conta usada: a do próprio cliente (chave colada na tela) ou a da Viti (.env).
-  const conexao = { origem: chave ? "cliente" : heygenPronto() ? "viti" : null, conta: chave ? c?.heygenConta ?? null : null };
-  if (!heygenPronto(chave)) return { pronto: false, podeEditar, escolha, conexao, avatares: [], vozes: [] };
+  const empresa = await coreDb.empresa.findUnique({ where: { id: empresaId }, select: { id: true } });
+  if (!empresa) { rep.code(404).send({ erro: "Não encontrado" }); return null; }
+  return empresa.id;
+}
+const escolhaDe = (c: { heygenAvatarId?: string | null; heygenAvatarNome?: string | null; heygenVozId?: string | null; heygenVozNome?: string | null } | null) =>
+  ({ avatarId: c?.heygenAvatarId ?? null, avatarNome: c?.heygenAvatarNome ?? null, vozId: c?.heygenVozId ?? null, vozNome: c?.heygenVozNome ?? null });
+
+app.get("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
+  const empresaId = await empresaDoClone(req, rep);
+  if (!empresaId) return;
+  let c = await db.configIA.findUnique({ where: { empresaId } });
+  const cred = await credencialDaEmpresa(empresaId, c);
+  // Sem conexão própria, uma escolha antiga (de outra conta) não vale: limpa.
+  if (!cred.chave && (c?.heygenAvatarId || c?.heygenVozId)) c = await db.configIA.update({ where: { empresaId }, data: SEM_ESCOLHA });
+  const conexao = { estado: cred.chave ? "conectada" : "nao_configurada", origem: cred.origem, conta: cred.origem === "propria" ? c?.heygenConta ?? null : null };
+  const base = { podeEditar: true, escolha: escolhaDe(c), conexao };
+  if (!cred.chave) return { ...base, pronto: false, avatares: [], vozes: [] };
   try {
-    const [avatares, vozes] = await Promise.all([listarAvatares(chave), listarVozes(chave)]);
+    const [avatares, vozes] = await Promise.all([listarAvatares(cred.chave), listarVozes(cred.chave)]);
     // Fotos dos avatares passam pelo servidor (a página não carrega nada do fornecedor).
-    return { pronto: true, podeEditar, escolha, conexao, avatares: avatares.map((a) => ({ ...a, foto: a.foto ? `/api/heygen-foto?u=${encodeURIComponent(a.foto)}` : null })), vozes };
+    return { ...base, pronto: true, avatares: avatares.map((a) => ({ ...a, foto: a.foto ? `/api/heygen-foto?u=${encodeURIComponent(a.foto)}` : null })), vozes };
   } catch (e) {
-    return { pronto: true, podeEditar, escolha, conexao, avatares: [], vozes: [], erro: (e as Error).message };
+    return { ...base, pronto: true, avatares: [], vozes: [], erro: (e as Error).message };
   }
 });
+// Escolha do clone e da voz: só vale o que existe na conta conectada desta empresa.
 app.put("/api/heygen/:empresaId", { preHandler: exigeLogin }, async (req, rep) => {
-  const { empresaId } = req.params as { empresaId: string };
-  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
+  const empresaId = await empresaDoClone(req, rep);
+  if (!empresaId) return;
   const d = z.object({ avatarId: z.string().max(120).nullable(), avatarNome: z.string().max(200).nullable(), vozId: z.string().max(120).nullable(), vozNome: z.string().max(200).nullable() }).parse(req.body);
+  const { chave } = await credencialDaEmpresa(empresaId);
+  if (!chave && (d.avatarId || d.vozId)) return rep.code(409).send({ erro: "Esta conta ainda não tem a conexão de vídeo própria. Conecte a chave primeiro." });
+  if (chave && (d.avatarId || d.vozId)) {
+    let avatares: Awaited<ReturnType<typeof listarAvatares>> = [], vozes: Awaited<ReturnType<typeof listarVozes>> = [];
+    try { [avatares, vozes] = await Promise.all([d.avatarId ? listarAvatares(chave) : [], d.vozId ? listarVozes(chave) : []]); }
+    catch (e) { return rep.code(502).send({ erro: `Não foi possível conferir a conta conectada: ${(e as Error).message}` }); }
+    const a = d.avatarId ? avatares.find((x) => x.id === d.avatarId) : null;
+    const v = d.vozId ? vozes.find((x) => x.id === d.vozId) : null;
+    // A voz padrão de um clone pode não aparecer na lista de vozes privadas; vale se for a do clone escolhido.
+    const vozDoClone = !!d.vozId && avatares.some((x) => x.vozPadrao === d.vozId);
+    if (d.avatarId && !a) return rep.code(400).send({ erro: "Este clone não pertence à conta conectada desta empresa." });
+    if (d.vozId && !v && !vozDoClone) return rep.code(400).send({ erro: "Esta voz não pertence à conta conectada desta empresa." });
+    d.avatarNome = a?.nome ?? null;
+    d.vozNome = v?.nome ?? (d.vozId ? d.vozNome ?? "voz padrão do clone" : null);
+  }
   const data = { heygenAvatarId: d.avatarId, heygenAvatarNome: d.avatarNome, heygenVozId: d.vozId, heygenVozNome: d.vozNome };
   await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
-  return { ok: true };
+  return { ok: true, escolha: escolhaDe(data) };
 });
-// Chave da API do cliente: testada na hora, guardada cifrada e nunca devolvida. null volta para a conta da Viti.
+// Chave da API da própria empresa: testada na hora, guardada cifrada e nunca devolvida.
+// null desconecta: o cliente volta a "não configurado" (não passa a usar nenhuma outra conta).
 app.put("/api/heygen/:empresaId/chave", { preHandler: exigeLogin }, async (req, rep) => {
-  const { empresaId } = req.params as { empresaId: string };
-  if (!ehRoot(req.user)) return rep.code(404).send({ erro: "Não encontrado" });
+  const empresaId = await empresaDoClone(req, rep);
+  if (!empresaId) return;
   const { chave } = z.object({ chave: z.string().trim().min(10).max(400).nullable() }).parse(req.body);
   if (!chave) {
     // Troca de conta: os ids de clone e voz da conta anterior deixam de valer.
-    const data = { heygenChave: null, heygenConta: null, heygenAvatarId: null, heygenAvatarNome: null, heygenVozId: null, heygenVozNome: null };
+    const data = { heygenChave: null, heygenConta: null, ...SEM_ESCOLHA };
     await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
     return { ok: true };
   }
@@ -904,9 +935,9 @@ app.put("/api/heygen/:empresaId/chave", { preHandler: exigeLogin }, async (req, 
   } catch (e) {
     return rep.code(400).send({ erro: `A chave não foi aceita: ${(e as Error).message}` });
   }
-  const data = { heygenChave: cifrar(chave), heygenConta: nome, heygenAvatarId: null, heygenAvatarNome: null, heygenVozId: null, heygenVozNome: null };
+  const data = { heygenChave: cifrar(chave), heygenConta: nome, ...SEM_ESCOLHA };
   await db.configIA.upsert({ where: { empresaId }, create: { empresaId, ...data }, update: data });
-  req.log.info({ empresaId }, "chave de vídeo do cliente conectada");
+  req.log.info({ empresaId }, "conexão de vídeo própria conectada");
   return { ok: true, conta: nome };
 });
 
@@ -1220,5 +1251,9 @@ if (existsSync(web)) {
     return ehTela ? rep.sendFile("index.html") : rep.code(404).send({ erro: "Não encontrado" });
   });
 }
+
+// Escolhas de clone/voz de clientes sem conexão própria (de antes do isolamento) deixam de valer.
+const limpas = await limparEscolhasSemConexao().catch((e) => { app.log.error(e, "falha ao limpar escolhas de vídeo"); return 0; });
+if (limpas) app.log.info({ limpas }, "escolhas de vídeo sem conexão própria limpas");
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: "0.0.0.0" });
