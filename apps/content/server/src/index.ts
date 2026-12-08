@@ -520,7 +520,12 @@ app.get("/api/producoes/:id/publicacoes", { preHandler: exigeLogin }, async (req
   const site = contas.find((x) => x.rede === "site");
   return {
     podePublicar: podeAprovar(req.user, p.empresaId),
-    site: { configurado: site?.status === "conectada" && !!site.tokenCifrado && !!(site.dados as { cpanel?: unknown } | null)?.cpanel, dominio: site?.perfil ?? null },
+    site: {
+      configurado: site?.status === "conectada" && !!site.tokenCifrado && !!(site.dados as { cpanel?: unknown } | null)?.cpanel, dominio: site?.perfil ?? null,
+      autores: ((site?.dados as { autoria?: { autores: { id: string; nome: string; padrao: boolean }[] } } | null)?.autoria?.autores ?? []).map(({ id, nome, padrao }) => ({ id, nome, padrao })),
+      chamadas: ((site?.dados as { autoria?: { chamadas: { id: string; nome: string; titulo: string; texto: string; padrao: boolean }[] } } | null)?.autoria?.chamadas ?? []).map(({ id, nome, titulo, texto, padrao }) => ({ id, nome, titulo, texto, padrao })),
+      opcoes: p.opcoesSite ?? {},
+    },
     redes: ["instagram", "facebook", "linkedin"].map((rede) => {
       const c = contas.find((x) => x.rede === rede);
       const d = c?.dados as { paginaId?: string; paginas?: { id: string; nome: string; igUser?: string | null; instagram?: string | null; foto?: string | null; igFoto?: string | null }[] } | null;

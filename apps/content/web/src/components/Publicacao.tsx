@@ -8,9 +8,11 @@ import { confirmar } from './Confirmar'
 type Dados = {
   podePublicar: boolean
   redes: { rede: 'instagram' | 'facebook' | 'linkedin'; ativa: boolean; conectada: boolean; conta: string | null; foto: string | null }[]
-  site?: { configurado: boolean; dominio: string | null }
+  site?: { configurado: boolean; dominio: string | null; autores?: { id: string; nome: string; padrao: boolean }[]
+    chamadas?: { id: string; nome: string; titulo: string; texto: string; padrao: boolean }[]; opcoes?: OpcoesSite }
   publicacoes: { id: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string; etapas?: Etapa[] | null }[]
 }
+type OpcoesSite = { autorId?: string | null; chamadaId?: string | null; semChamada?: boolean; tituloChamada?: string | null; textoChamada?: string | null }
 type Etapa = { nome: string; ok: boolean | null; detalhe?: string }
 const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook', site: 'Site' }
 
@@ -23,6 +25,15 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
   const [msg, setMsg] = useState('')
   const carregar = useCallback(() => api<Dados>(`/api/producoes/${producao.id}/publicacoes`).then(setD), [producao.id])
   useEffect(() => { carregar() }, [carregar])
+
+  // Autor e chamada deste artigo (o padrão do site vale quando nada foi escolhido).
+  const [verChamada, setVerChamada] = useState(false)
+  const mudaOpcoes = async (o: OpcoesSite) => {
+    if (!d?.site) return
+    const opcoes = { ...(d.site.opcoes ?? {}), ...o }
+    setD({ ...d, site: { ...d.site, opcoes } })
+    try { await api(`/api/producoes/${producao.id}/opcoes-site`, { metodo: 'PATCH', corpo: o }) } catch (x: any) { setMsg(x.message); carregar() }
+  }
 
   const okPeca = (x?: Peca) => !!x && ['aprovada', 'publicada'].includes(x.status)
   const legendaDe = (rede: string) => (rede === 'linkedin' && legendaLinkedin ? legendaLinkedin : legenda)
@@ -87,6 +98,8 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
           ...(p.rota ? [{ nome: 'Regra no .htaccess', ok: true, detalhe: p.rota }] : []),
           { nome: 'Sitemap', ok: true, detalhe: p.sitemap ? 'entra a URL nova' : 'sem mudança' },
           { nome: 'Lista do blog', ok: true, detalhe: p.blog ? 'entra no topo' : 'sem mudança' },
+          ...(p.autor !== undefined ? [{ nome: 'Autor', ok: true, detalhe: p.autor ?? 'sem autor' }] : []),
+          ...(p.chamada !== undefined ? [{ nome: 'Chamada no fim', ok: true, detalhe: p.chamada ?? 'sem chamada' }] : []),
           ...p.avisos.map((a: string) => ({ nome: 'Aviso', ok: null, detalhe: a }))] })
         return
       }
@@ -117,6 +130,33 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
                 <Avatar nome={d.site?.dominio?.replace(/^https?:\/\/(www\.)?/, '') ?? 'Site'} tamanho={36} />
                 <div><strong>{d.site?.dominio?.replace(/^https?:\/\//, '') ?? 'Não conectado'}</strong><small>{ja ? `em ${new Date(ja.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : `Artigo + capa, blog e sitemap · /${artigo.conteudo?.slug ?? ''}`}</small></div>
               </div>
+              {d.site?.configurado && (() => {
+                const s = d.site!, o = s.opcoes ?? {}
+                const autores = s.autores ?? [], chamadas = s.chamadas ?? []
+                const autorId = autores.find((x) => x.id === o.autorId)?.id ?? autores.find((x) => x.padrao)?.id ?? autores[0]?.id ?? ''
+                const ch = o.semChamada ? null : chamadas.find((x) => x.id === o.chamadaId) ?? chamadas.find((x) => x.padrao) ?? chamadas[0] ?? null
+                const bloqueado = !!ocupado || !d.podePublicar
+                if (!autores.length && !chamadas.length) return <small className="pub-motivo">Sem autor e chamada cadastrados (Configurações, passo 2, Site / blog).</small>
+                return (
+                  <div className="pub-autoria">
+                    {autores.length > 0 && <label className="campo">Autor
+                      <select value={autorId} disabled={bloqueado} onChange={(x) => mudaOpcoes({ autorId: x.target.value })}>
+                        {autores.map((x) => <option key={x.id} value={x.id}>{x.nome}{x.padrao ? ' (padrão)' : ''}</option>)}
+                      </select></label>}
+                    {chamadas.length > 0 && <label className="campo">Chamada no fim
+                      <select value={ch?.id ?? ''} disabled={bloqueado} onChange={(x) => mudaOpcoes(x.target.value ? { chamadaId: x.target.value, semChamada: false } : { semChamada: true })}>
+                        {chamadas.map((x) => <option key={x.id} value={x.id}>{x.nome || x.titulo}{x.padrao ? ' (padrão)' : ''}</option>)}
+                        <option value="">Sem chamada</option>
+                      </select></label>}
+                    {ch && <button type="button" className="site-ajuda-btn" onClick={() => setVerChamada(!verChamada)}>{verChamada ? '▾' : '▸'} Ajustar o texto da chamada só neste artigo</button>}
+                    {ch && verChamada && <>
+                      <label className="campo">Título<input type="text" disabled={bloqueado} placeholder={ch.titulo} defaultValue={o.tituloChamada ?? ''} onBlur={(x) => x.target.value !== (o.tituloChamada ?? '') && mudaOpcoes({ tituloChamada: x.target.value || null })} /></label>
+                      <label className="campo">Texto<textarea rows={2} disabled={bloqueado} placeholder={ch.texto} defaultValue={o.textoChamada ?? ''} onBlur={(x) => x.target.value !== (o.textoChamada ?? '') && mudaOpcoes({ textoChamada: x.target.value || null })} /></label>
+                      <small className="sub">Vazio usa o texto cadastrado.</small>
+                    </>}
+                  </div>
+                )
+              })()}
               {ja
                 ? <a className="btn-pub ver" href={ja.link ?? '#'} target="_blank" rel="noreferrer"><span>Ver artigo no site</span><i aria-hidden>↗</i></a>
                 : <button className="btn-pub" disabled={!!ocupado || !!motivo} onClick={() => enviarSite(false)}>

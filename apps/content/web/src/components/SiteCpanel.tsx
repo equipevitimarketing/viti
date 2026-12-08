@@ -3,6 +3,7 @@ import { api } from '../api'
 import { IconeRede } from './IconeRede'
 import { gravarRascunho, lerRascunho } from '../lib/rascunho'
 import { confirmar } from './Confirmar'
+import AutoriaSite from './AutoriaSite'
 
 // Configuração do site do cliente para publicar artigos pelo cPanel.
 // Três passos curtos: 1) acesso (site, servidor, usuário e chave de API), 2) o que a plataforma encontrou, 3) pronto.
@@ -104,6 +105,7 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
           <button type="button" className="btn pequeno" onClick={() => { setEditando(true); setAchados(null) }}>Alterar</button>
           <button type="button" className="btn pequeno" onClick={desconectar}>Desconectar</button>
         </div>}
+        <AutoriaSite empresaId={empresaId} />
       </div>
     )
   }
@@ -157,9 +159,6 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
         <div className="grade-2">
           <label className="campo">Nome do site (vai no título das páginas)
             <input type="text" value={c.nomeSite} onChange={(x) => muda({ nomeSite: x.target.value })} />
-          </label>
-          <label className="campo">Autor dos artigos (opcional)
-            <input type="text" value={c.autor ?? ''} onChange={(x) => muda({ autor: x.target.value || null })} />
           </label>
         </div>
         <button type="button" className="site-ajuda-btn" onClick={() => setAvancado(!avancado)}>{avancado ? '▾' : '▸'} Ajustes avançados (só se algo acima estiver errado)</button>

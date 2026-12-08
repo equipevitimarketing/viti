@@ -8,6 +8,41 @@ import { ErroCpanel } from "./lib/cpanel.js";
 import { ErroPublicacao, descobrirSite, publicarArtigo, validarConfig, type ConfigSite, type Etapa } from "./lib/publicarSite.js";
 import { atualizarStatusProducao } from "./lib/status.js";
 import type { DadosArtigo } from "./lib/site.js";
+import { randomUUID } from "node:crypto";
+import { createReadStream, existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { DADOS_DIR } from "./lib/marca.js";
+import { Cpanel } from "./lib/cpanel.js";
+import { arquivoDoPrimeiroArtigo } from "./lib/publicarSite.js";
+import { autorEscolhido, chamadaEscolhida, extrairAutoria, validarAutoria, type Autoria, type OpcoesSite } from "./lib/autoria.js";
+
+const URL_OPC = z.string().trim().max(500).nullable().default(null).transform((x) => x || null);
+const AUTORIA = z.object({
+  autores: z.array(z.object({
+    id: z.string().min(1).max(40), nome: z.string().trim().min(1).max(120), rotulo: z.string().trim().max(60).default("Autor"),
+    cargo: z.string().trim().max(160).default(""), foto: URL_OPC, fotoArquivo: z.string().regex(/^[a-z0-9-]+\.(jpg|png|webp)$/).nullable().optional(),
+    bio: z.string().trim().max(1500).default(""), perfilUrl: URL_OPC,
+    redes: z.object({ instagram: URL_OPC, whatsapp: URL_OPC, site: URL_OPC, linkedin: URL_OPC }).partial().default({}),
+    padrao: z.boolean().default(false),
+  })).max(20),
+  chamadas: z.array(z.object({
+    id: z.string().min(1).max(40), nome: z.string().trim().max(80).default(""), titulo: z.string().trim().min(1).max(200),
+    texto: z.string().trim().max(400).default(""), botao: z.string().trim().min(1).max(60),
+    acao: z.enum(["formulario", "link"]), link: URL_OPC, padrao: z.boolean().default(false),
+  })).max(20),
+});
+const OPCOES = z.object({
+  autorId: z.string().max(40).nullable().optional(), chamadaId: z.string().max(40).nullable().optional(), semChamada: z.boolean().optional(),
+  tituloChamada: z.string().trim().max(200).nullable().optional(), textoChamada: z.string().trim().max(400).nullable().optional(),
+});
+const pastaAutores = (empresaId: string) => path.join(DADOS_DIR, "autores", empresaId);
+const limparRedes = (r: Record<string, string | null | undefined>) => Object.fromEntries(Object.entries(r).filter(([, v]) => !!v)) as Record<string, string>;
+// Garante exatamente um padrão em cada lista.
+function normalizarAutoria(a: Autoria): Autoria {
+  const um = <T extends { padrao: boolean }>(l: T[]) => { const i = Math.max(0, l.findIndex((x) => x.padrao)); return l.map((x, j) => ({ ...x, padrao: j === i })); };
+  return { autores: um(a.autores.map((x) => ({ ...x, redes: limparRedes(x.redes as Record<string, string>) }))), chamadas: um(a.chamadas) };
+}
 
 type Deps = {
   pecaDoPedido: (req: FastifyRequest, id: string) => Promise<any>;
@@ -103,10 +138,12 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
     const atual = await contaSite(empresaId);
     if (!b.token && !atual?.tokenCifrado) return rep.code(400).send({ erro: "Informe a chave de API do cPanel." });
     const tokenCifrado = b.token ? cifrar(JSON.stringify({ token: b.token })) : atual!.tokenCifrado!;
+    const autoriaAtual = (atual?.dados as { autoria?: Autoria } | null)?.autoria;
+    if (autoriaAtual) (cfg as ConfigSite & { autoria?: Autoria }).autoria = autoriaAtual;
     const salvo = await db.redeConta.upsert({
       where: { empresaId_rede: { empresaId, rede: "site" } },
-      create: { empresaId, rede: "site", ativa: true, perfil: cfg.dominio, status: "conectada", dados: cfg, tokenCifrado, conectadoEm: new Date() },
-      update: { ativa: true, perfil: cfg.dominio, status: "conectada", dados: cfg, tokenCifrado, conectadoEm: atual?.status === "conectada" ? undefined : new Date() },
+      create: { empresaId, rede: "site", ativa: true, perfil: cfg.dominio, status: "conectada", dados: cfg as object, tokenCifrado, conectadoEm: new Date() },
+      update: { ativa: true, perfil: cfg.dominio, status: "conectada", dados: cfg as object, tokenCifrado, conectadoEm: atual?.status === "conectada" ? undefined : new Date() },
     });
     return { ok: true, config: publico(salvo.dados, true) };
   });
@@ -115,6 +152,104 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
     const { empresaId } = req.params as { empresaId: string };
     if (!deps.podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
     await db.redeConta.updateMany({ where: { empresaId, rede: "site" }, data: { status: "nao_conectada", tokenCifrado: null, conectadoEm: null } });
+    return { ok: true };
+  });
+
+
+  // --- Autores e chamadas para ação ---
+  // Lê o bloco do autor e a chamada de um artigo já publicado no site (o modelo ou o mais recente do blog).
+  async function importarDoSite(empresaId: string): Promise<Autoria> {
+    const c = await contaSite(empresaId);
+    if (!c?.tokenCifrado || !(c.dados as any)?.cpanel) throw new ErroCpanel("Conecte o site antes de importar.");
+    const cfg = c.dados as unknown as ConfigSite;
+    const cp = new Cpanel({ ...cfg.cpanel, token: (JSON.parse(decifrar(c.tokenCifrado)) as { token: string }).token });
+    const ler = (rel: string) => { const p = `${cfg.raiz}/${rel}`; const i = p.lastIndexOf("/"); return cp.ler(p.slice(0, i), p.slice(i + 1)); };
+    const candidatos: string[] = [];
+    if (cfg.blog) {
+      const [blog, ht] = await Promise.all([ler(cfg.blog.arquivo), ler(".htaccess")]);
+      const a = blog && ht ? arquivoDoPrimeiroArtigo(blog, cfg.blog.listaId, ht) : null;
+      if (a) candidatos.push(a);
+    }
+    if (cfg.modelo) candidatos.push(cfg.modelo);
+    for (const arq of candidatos) {
+      const html = await ler(arq);
+      if (!html) continue;
+      const e = extrairAutoria(html);
+      if (!e.autor && !e.chamada) continue;
+      return {
+        autores: e.autor ? [{ ...e.autor, id: randomUUID().slice(0, 8), padrao: true }] : [],
+        chamadas: e.chamada ? [{ ...e.chamada, id: randomUUID().slice(0, 8), nome: "Padrão", padrao: true }] : [],
+      };
+    }
+    return { autores: [], chamadas: [] };
+  }
+
+  async function salvarAutoria(empresaId: string, autoria: Autoria) {
+    const c = await contaSite(empresaId);
+    if (!c) throw new ErroCpanel("Configure o site primeiro.");
+    await db.redeConta.update({ where: { id: c.id }, data: { dados: { ...((c.dados as object | null) ?? {}), autoria } as object } });
+  }
+
+  app.get("/api/site/:empresaId/autoria", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+    const c = await contaSite(empresaId);
+    let autoria = (c?.dados as { autoria?: Autoria } | null)?.autoria ?? null;
+    let importado = false;
+    // Primeira vez com o site conectado: já traz o autor e a chamada que os artigos do site usam hoje.
+    if (!autoria && c?.status === "conectada" && c.tokenCifrado && deps.podeEditarMarca(req.user, empresaId)) {
+      try { autoria = await importarDoSite(empresaId); importado = autoria.autores.length + autoria.chamadas.length > 0; if (importado) await salvarAutoria(empresaId, autoria); }
+      catch (e) { req.log.warn({ empresaId, erro: (e as Error).message }, "importar autoria"); }
+    }
+    return { podeEditar: deps.podeEditarMarca(req.user, empresaId), autoria: autoria ?? { autores: [], chamadas: [] }, importado };
+  });
+
+  app.post("/api/site/:empresaId/autoria/importar", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!deps.podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+    try { return { autoria: await importarDoSite(empresaId) }; } catch (e) { return rep.code(400).send({ erro: (e as Error).message }); }
+  });
+
+  app.put("/api/site/:empresaId/autoria", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!deps.podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+    const autoria = normalizarAutoria(AUTORIA.parse(req.body) as Autoria);
+    try { validarAutoria(autoria); await salvarAutoria(empresaId, autoria); } catch (e) { return rep.code(400).send({ erro: (e as Error).message }); }
+    return { ok: true, autoria };
+  });
+
+  // Foto do autor enviada pelo painel (JPEG, PNG ou WebP, até 2 MB).
+  app.post("/api/site/:empresaId/autores/foto", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!deps.podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+    if (!req.isMultipart()) return rep.code(400).send({ erro: "Envie a foto" });
+    const parte = await req.file();
+    if (!parte) return rep.code(400).send({ erro: "Envie a foto" });
+    const dados = await parte.toBuffer();
+    const ext = dados[0] === 0xff && dados[1] === 0xd8 ? "jpg" : dados.subarray(1, 4).toString() === "PNG" ? "png" : dados.subarray(8, 12).toString() === "WEBP" ? "webp" : null;
+    if (!ext) return rep.code(400).send({ erro: "A foto precisa ser JPEG, PNG ou WebP" });
+    if (dados.length > 2 * 1024 * 1024) return rep.code(400).send({ erro: "Foto grande demais (máx. 2 MB)" });
+    const nome = `${randomUUID().slice(0, 12)}.${ext}`;
+    await mkdir(pastaAutores(empresaId), { recursive: true });
+    await writeFile(path.join(pastaAutores(empresaId), nome), dados);
+    return { fotoArquivo: nome };
+  });
+  app.get("/api/site/:empresaId/autores/foto/:arquivo", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId, arquivo } = req.params as { empresaId: string; arquivo: string };
+    if (!podeAcessarEmpresa(req.user, empresaId) || !/^[a-z0-9-]+\.(jpg|png|webp)$/.test(arquivo)) return rep.code(404).send({ erro: "Não encontrado" });
+    const caminho = path.join(pastaAutores(empresaId), arquivo);
+    if (!existsSync(caminho)) return rep.code(404).send({ erro: "Não encontrado" });
+    return rep.type(arquivo.endsWith("png") ? "image/png" : arquivo.endsWith("webp") ? "image/webp" : "image/jpeg").send(createReadStream(caminho));
+  });
+
+  // Autor e chamada desta produção (o padrão do site vale quando vazio).
+  app.patch("/api/producoes/:id/opcoes-site", { preHandler: exigeLogin }, async (req, rep) => {
+    const p = await db.producao.findUnique({ where: { id: (req.params as { id: string }).id } });
+    if (!p || !podeAcessarEmpresa(req.user, p.empresaId)) return rep.code(404).send({ erro: "Produção não encontrada" });
+    if (!podeAprovar(req.user, p.empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+    const o = OPCOES.parse(req.body);
+    const atual = (p.opcoesSite as OpcoesSite | null) ?? {};
+    await db.producao.update({ where: { id: p.id }, data: { opcoesSite: { ...atual, ...o } as object } });
     return { ok: true };
   });
 
@@ -150,10 +285,23 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
     const palavraChave = (peca.producao.estrategia as { palavraChave?: string } | null)?.palavraChave;
     const token = (JSON.parse(decifrar(conta.tokenCifrado)) as { token: string }).token;
     const cor = (await deps.marcaVisual(empresaId)).cor;
+    // Autor e chamada: os da produção, senão os padrões cadastrados. Sem cadastro, mantém os blocos do modelo.
+    const cadastro = (conta.dados as { autoria?: Autoria } | null)?.autoria;
+    let autoria: Parameters<typeof publicarArtigo>[0]["autoria"];
+    if (cadastro && (cadastro.autores.length || cadastro.chamadas.length)) {
+      const o = (peca.producao.opcoesSite as OpcoesSite | null) ?? null;
+      const autor = autorEscolhido(cadastro, o?.autorId);
+      let fotoAutor = null;
+      if (autor?.fotoArquivo) {
+        const caminho = path.join(pastaAutores(empresaId), autor.fotoArquivo);
+        if (existsSync(caminho)) fotoAutor = { nome: autor.fotoArquivo, dados: await readFile(caminho), mime: autor.fotoArquivo.endsWith("png") ? "image/png" : autor.fotoArquivo.endsWith("webp") ? "image/webp" : "image/jpeg" };
+      }
+      autoria = { autor, chamada: chamadaEscolhida(cadastro, o), fotoAutor };
+    }
 
     if (simular) {
       try {
-        const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, simular: true });
+        const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, simular: true, autoria });
         return { ok: true, simulacao: true, ...r };
       } catch (e) {
         if (e instanceof ErroPublicacao) return rep.code(422).send({ erro: e.message, etapas: e.etapas });
@@ -169,7 +317,7 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
     const pub = await db.publicacao.create({ data: { producaoId: peca.producaoId, pecaId: peca.id, rede: "site", status: "publicando", usuarioId: req.user.id, etapas: [] } });
     const salvarEtapas = (etapas: Etapa[]) => { db.publicacao.update({ where: { id: pub.id }, data: { etapas: etapas as object[] } }).catch(() => {}); };
     try {
-      const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, aoAvancar: salvarEtapas });
+      const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, aoAvancar: salvarEtapas, autoria });
       await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", link: r.url, etapas: r.etapas as object[], externoId: r.plano.arquivo } });
       await db.peca.update({ where: { id: peca.id }, data: { status: "publicada" } });
       await atualizarStatusProducao(peca.producaoId);

@@ -3,6 +3,7 @@
 // 2. grava com cópia de segurança (.htaccess, sitemap, blog) e edita o .htaccess só no bloco da VitiCONTENT;
 // 3. confere no ar (artigo 200 com o título; home e páginas antigas respondendo como antes);
 // 4. se algo falhar, devolve os arquivos originais sozinho e conta em qual passo parou.
+import type { Autor, Chamada } from "./autoria.js";
 import { Cpanel, ErroCpanel, consultar, type CredCpanel } from "./cpanel.js";
 import {
   aplicarItemBlog, aplicarRotaHtaccess, aplicarSitemap, caminhoValido, datasDeHoje, escHtml, limparPasta, montarPagina,
@@ -25,7 +26,7 @@ export type ConfigSite = {
 };
 
 export type Etapa = { nome: string; ok: boolean | null; detalhe?: string };
-export type Plano = { url: string; arquivo: string; rota: string | null; sitemap: boolean; blog: boolean; capa: string | null; avisos: string[] };
+export type Plano = { url: string; arquivo: string; rota: string | null; sitemap: boolean; blog: boolean; capa: string | null; avisos: string[]; autor?: string | null; chamada?: string | null };
 
 export class ErroPublicacao extends Error {
   constructor(msg: string, public etapas: Etapa[], public restaurado: boolean) { super(msg); }
@@ -83,6 +84,8 @@ type Alteracao = { dir: string; arquivo: string; original: string | null };
 export async function publicarArtigo(opcoes: {
   cfg: ConfigSite; token: string; artigo: DadosArtigo; capa: Buffer | null; palavraChave?: string; corMarca?: string | null;
   simular?: boolean; aoAvancar?: (etapas: Etapa[]) => void;
+  // Autor e chamada escolhidos (undefined = mantém os blocos do modelo como estão).
+  autoria?: { autor: Autor | null; chamada: Chamada | null; fotoAutor?: { nome: string; dados: Buffer; mime: string } | null };
 }): Promise<{ url: string; etapas: Etapa[]; plano: Plano }> {
   const { cfg, artigo } = opcoes;
   const etapas: Etapa[] = [];
@@ -168,9 +171,14 @@ export async function publicarArtigo(opcoes: {
     const urlCapa = opcoes.capa ? `${dominio}/${pastaCapa}/${nomeCapa}` : null;
     if (!opcoes.capa) avisos.push("Sem imagem de capa: a página e o blog saem sem foto.");
     const modelo = modeloTexto ?? modeloPadrao(cfg.nomeSite, opcoes.corMarca ?? null, dominio);
+    // Foto do autor enviada pelo painel: vai para <pasta das imagens>/autores/ no site.
+    const fa = opcoes.autoria?.fotoAutor ?? null;
+    const pastaAutores = juntar(cfg.pastaImagens, "autores");
+    const autorFinal = opcoes.autoria?.autor && fa ? { ...opcoes.autoria.autor, foto: `${dominio}/${pastaAutores}/${fa.nome}` } : opcoes.autoria?.autor ?? null;
     const pagina = MARCA_VITI + "\n" + montarPagina(modelo.replace(MARCA_VITI + "\n", ""), artigo, {
       url, dominio, urlBlog: cfg.blog?.url ?? null, imagem: urlCapa, dataIso: datas.iso, dataTexto: datas.longa,
-      autor: cfg.autor, nomeSite: cfg.nomeSite, palavraChave: opcoes.palavraChave,
+      autor: cfg.autor, nomeSite: cfg.nomeSite, palavraChave: opcoes.palavraChave, avisos,
+      autoria: opcoes.autoria ? { autor: autorFinal, chamada: opcoes.autoria.chamada } : undefined,
     });
     const rota = cfg.rota === "htaccess" ? { slug, destino: `/${juntar(limparPasta(cfg.pastaArtigos), `${slug}.html`)}` } : null;
     const novoHt = rota ? aplicarRotaHtaccess(htaccess ?? "", rota) : null;
@@ -183,6 +191,7 @@ export async function publicarArtigo(opcoes: {
     const plano: Plano = {
       url, arquivo: destinoArtigo.replace(raiz, "") || destinoArtigo, rota: rota ? `RewriteRule ^${slug}/?$ ${rota.destino} [L]` : null,
       sitemap: !!novoSm?.mudou, blog: !!novoBlog?.mudou, capa: urlCapa, avisos,
+      autor: autorFinal?.nome ?? cfg.autor ?? null, chamada: opcoes.autoria ? (opcoes.autoria.chamada?.titulo ?? null) : undefined,
     };
     marcar("Montar a página e as listas", true, `${Math.round(pagina.length / 1024)} KB`);
     if (opcoes.simular) return { url, etapas, plano };
@@ -207,6 +216,15 @@ export async function publicarArtigo(opcoes: {
       gravou = true;
       await cp.enviar(dir, nomeCapa, opcoes.capa, "image/jpeg");
       marcar("Enviar a imagem de capa", true, urlCapa!);
+    }
+
+    if (fa) {
+      marcar("Enviar a foto do autor", null);
+      const dir = await cp.garantirPasta(raiz, pastaAutores);
+      if (!(await cp.existe(dir, fa.nome))) feitas.push({ dir, arquivo: fa.nome, original: null });
+      gravou = true;
+      await cp.enviar(dir, fa.nome, fa.dados, fa.mime);
+      marcar("Enviar a foto do autor", true, autorFinal!.foto!);
     }
 
     marcar("Salvar a página do artigo", null);
