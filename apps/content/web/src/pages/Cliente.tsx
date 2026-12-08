@@ -62,7 +62,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       </div>
       <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(2)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
-    2: <><Redes empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(2)}</div></>,
+    2: <><Redes empresaId={id} /><div className="acoes">{continuar(2)}</div></>,
     3: <>
       <label className="campo">Tom de voz<CampoTexto rows={2} valor={l.tom ?? ''} aoMudar={(v) => setL('tom', v)} placeholder="Ex.: técnico e direto, sem juridiquês, primeira pessoa do plural" /></label>
       <label className="campo">Público de sempre<CampoTexto rows={2} valor={l.publico ?? ''} aoMudar={(v) => setL('publico', v)} /></label>
@@ -73,7 +73,7 @@ export default function Cliente({ idFixo, eu }: { idFixo?: string; eu: { id: str
       <div className="acoes"><button type="button" className="btn primario" onClick={() => salvar(4)}>Salvar e continuar</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </>,
     4: <><PadraoCarrossel e={e} aoSalvar={salvarLinha} /><PadraoReels e={e} aoSalvar={salvarLinha} /><Marca empresaId={id} /><div className="acoes">{continuar(4)}</div></>,
-    5: <><ConfigIA empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
+    5: <><ConfigIA empresaId={id} /><ConfigClone empresaId={id} /><div className="acoes">{continuar(5)}</div></>,
     6: <Usuarios meuPapel={eu.papel as any} meuId={eu.id} empresaId={id} embutido />,
   }
 

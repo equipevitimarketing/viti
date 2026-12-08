@@ -428,8 +428,6 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .modelo-prev { display: flex; gap: 6px; margin-bottom: 6px; max-width: 100%; overflow: hidden; }
 .modelo-prev .sv-moldura { flex: none; border-radius: 4px; overflow: hidden; }
 .modelo-op { min-width: 0; }
-.heygen-chave { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0 14px; }
-.heygen-chave input { flex: 1 1 260px; min-width: 0; }
 .grade-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .modelo-op.auto { margin-bottom: 2px; }
 
