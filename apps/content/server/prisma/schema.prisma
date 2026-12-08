@@ -36,6 +36,8 @@ model Producao {
   videoModo  String?
   // Fato que o vídeo/artigo de opinião comenta: { url, veiculo, titulo, data }
   fonte      Json?
+  // Artigo no site: autor e chamada para ação escolhidos nesta produção { autorId, chamadaId, semChamada, tituloChamada, textoChamada }
+  opcoesSite Json?
   criadoEm   DateTime @default(now())
   pecas      Peca[]
 

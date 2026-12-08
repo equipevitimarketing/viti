@@ -1,6 +1,8 @@
 // Edições seguras nos arquivos do site do cliente (.htaccess, sitemap, lista do blog e página do artigo).
 // Tudo aqui é puro (texto entra, texto sai), para poder testar sem servidor. Quem grava é o publicarSite.ts.
 
+import { aplicarAutoria, pessoaSchema, type Autor, type Chamada } from "./autoria.js";
+
 // Erro com mensagem pronta para o cliente (vai para o painel como está).
 export class ErroSite extends Error {}
 
@@ -194,6 +196,9 @@ export type DadosArtigo = {
 export type MetaPagina = {
   url: string; dominio: string; urlBlog: string | null; imagem: string | null; dataIso: string; dataTexto: string;
   autor: string | null; nomeSite: string; palavraChave?: string;
+  // Autoria cadastrada: quando vem (mesmo null), troca o bloco do autor e a chamada do modelo pelos escolhidos.
+  autoria?: { autor: Autor | null; chamada: Chamada | null };
+  avisos?: string[];
 };
 
 // Remove o que não pode ir para o site do cliente: scripts, iframes, estilos e atributos de evento.
@@ -234,6 +239,10 @@ export function montarPagina(modelo: string, a: DadosArtigo, m: MetaPagina): str
   const { ini, fim } = r;
 
   const t = escHtml(a.titulo);
+  const autorD = m.autoria?.autor ?? null;
+  const nomeAutor = autorD?.nome ?? m.autor;
+  const perfilAutor = autorD?.perfilUrl && /^https?:\/\//.test(autorD.perfilUrl) ? autorD.perfilUrl : null;
+  const porAutor = nomeAutor ? `<strong>Por ${perfilAutor ? `<a href="${escAttr(perfilAutor)}" rel="author">${escHtml(nomeAutor)}</a>` : escHtml(nomeAutor)}</strong> · ` : "";
   const crumbs = `<div class="crumbs" aria-label="Breadcrumb"><a href="${escAttr(m.dominio)}/">Início</a> › ${m.urlBlog ? `<a href="${escAttr(m.urlBlog)}">Blog</a> › ` : ""}<span>${t}</span></div>`;
   const faq = a.faq.length
     ? `\n<h2 id="faq">Perguntas frequentes</h2>\n${a.faq.map((f) => `<h3>${escHtml(f.pergunta)}</h3>\n<p>${escHtml(f.resposta)}</p>`).join("\n")}`
@@ -242,12 +251,16 @@ export function montarPagina(modelo: string, a: DadosArtigo, m: MetaPagina): str
     "", crumbs,
     `<h1>${t}</h1>`,
     `<p class="sub">${escHtml(a.resumo)}</p>`,
-    `<p class="meta">${m.autor ? `<strong>Por ${escHtml(m.autor)}</strong> · ` : ""}${escHtml(m.dataTexto)} · ${minutosDeLeitura(a.html)} min de leitura</p>`,
+    `<p class="meta">${porAutor}${escHtml(m.dataTexto)} · ${minutosDeLeitura(a.html)} min de leitura</p>`,
     m.imagem ? `<figure class="cover"><img src="${escAttr(m.imagem)}" width="1200" height="630" alt="${escAttr(a.titulo)}" fetchpriority="high" decoding="async"></figure>` : "",
     limparHtml(a.html).trim() + faq, "",
   ].filter((x, i, l) => x !== "" || i === 0 || i === l.length - 1).join("\n");
 
   let pagina = modelo.slice(0, ini) + miolo + modelo.slice(fim);
+  if (m.autoria) {
+    const r2 = aplicarAutoria(pagina, ini + miolo.length, m.autoria.autor, m.autoria.chamada);
+    pagina = r2.pagina; m.avisos?.push(...r2.avisos);
+  }
   pagina = trocarHead(pagina, a, m);
   return pagina;
 }
@@ -271,6 +284,8 @@ function trocarHead(pagina: string, a: DadosArtigo, m: MetaPagina) {
     ["property", "og:image:alt", m.imagem ? a.titulo : null],
     ["property", "article:published_time", m.dataIso],
     ["property", "article:modified_time", m.dataIso],
+    ["property", "article:author", m.autoria?.autor?.perfilUrl && /^https?:\/\//.test(m.autoria.autor.perfilUrl) ? m.autoria.autor.perfilUrl : (m.autoria?.autor?.nome ?? null)],
+    ["name", "author", m.autoria?.autor?.nome ?? m.autor ?? null],
     ["name", "twitter:title", tituloSeo],
     ["name", "twitter:description", a.metaDescricao],
     ["name", "twitter:image", m.imagem],
@@ -315,7 +330,8 @@ function ldArtigo(a: DadosArtigo, m: MetaPagina) {
     inLanguage: "pt-BR", publisher: { "@type": "Organization", name: m.nomeSite, url: m.dominio },
   };
   if (m.imagem) artigo.image = m.imagem;
-  if (m.autor) artigo.author = { "@type": "Person", name: m.autor };
+  if (m.autoria?.autor) artigo.author = pessoaSchema(m.autoria.autor);
+  else if (m.autor) artigo.author = { "@type": "Person", name: m.autor };
   const lista: Record<string, unknown>[] = [artigo];
   if (a.faq.length) lista.push({ "@context": "https://schema.org", "@type": "FAQPage",
     mainEntity: a.faq.map((f) => ({ "@type": "Question", name: f.pergunta, acceptedAnswer: { "@type": "Answer", text: f.resposta } })) });

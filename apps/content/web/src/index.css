@@ -545,3 +545,29 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .capa-previa img, .capa-carregando { width: 100%; height: auto; aspect-ratio: 1200 / 630; border-radius: 12px; border: 1px solid var(--linha); display: block; }
 .capa-carregando { display: grid; place-items: center; color: var(--texto-3); background: var(--fundo-2); }
 .capa-previa figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--texto-3); }
+
+/* Autor e chamada dos artigos (Configurações > Site / blog e cartão do site na produção) */
+input[type=url] { width: 100%; background: var(--fundo-2); border: 1px solid var(--linha-forte); border-radius: 10px; padding: 12px 14px; outline: none; }
+.autoria { display: grid; gap: 16px; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--linha); }
+.autoria-cab { display: flex; align-items: flex-start; gap: 12px; justify-content: space-between; }
+.autoria-cab > div { display: grid; gap: 4px; }
+.autoria-cab small { color: var(--texto-2); font-size: 13px; line-height: 1.5; max-width: 520px; }
+.autoria-grupo { display: grid; gap: 8px; justify-items: start; }
+.autoria-grupo > .rotulo, .autoria-item { justify-self: stretch; }
+.autoria-item { border: 1px solid var(--linha); border-radius: 10px; background: var(--fundo-2); transition: border-color .2s; }
+.autoria-item.aberto { border-color: var(--linha-forte); }
+.autoria-linha { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: none; border: 0; cursor: pointer; text-align: left; }
+.autoria-linha > i { margin-left: 8px; color: var(--texto-3); font-style: normal; }
+.autoria-txt { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.autoria-txt small { color: var(--texto-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.autoria-foto { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
+.autoria-foto.grande { width: 72px; height: 72px; }
+.autoria-cta-ico { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--vermelho); color: var(--sobre-vermelho); font-weight: 600; }
+.autoria-padrao { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ok); border: 1px solid currentColor; border-radius: 999px; padding: 2px 8px; }
+.autoria-form { border: 0; margin: 0; padding: 4px 14px 14px; display: grid; gap: 12px; min-width: 0; animation: autoria-abre .22s ease-out; }
+.autoria-foto-campo { display: flex; align-items: center; gap: 16px; }
+@keyframes autoria-abre { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.pub-autoria { display: grid; gap: 8px; padding: 10px 0 2px; border-top: 1px solid var(--linha); justify-items: start; }
+.pub-autoria .campo { justify-self: stretch; font-size: 13px; }
+.pub-autoria .campo select, .pub-autoria .campo input, .pub-autoria .campo textarea { padding: 8px 10px; font-size: 14px; }
+.autoria-msg { font-size: 13px; color: var(--texto-2); border-left: 2px solid var(--vermelho); padding: 6px 10px; background: var(--fundo-2); border-radius: 0 8px 8px 0; }
