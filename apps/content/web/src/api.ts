@@ -36,6 +36,6 @@ export const NOME_STATUS: Record<string, string> = {
 
 export type Eu = {
   id: string; nome: string; papel: 'root' | 'admin' | 'editor' | 'cliente'; empresaId: string | null
-  papelEmpresa: 'dono' | 'membro' | null; empresa: { id: string; nome: string } | null; demo: boolean
+  papelEmpresa: 'dono' | 'membro' | null; empresa: { id: string; nome: string; logo?: string | null } | null; demo: boolean
   email: string; tema: 'escuro' | 'claro' | 'sistema'
 }
