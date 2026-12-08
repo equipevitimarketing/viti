@@ -36,10 +36,12 @@ const SEM_ESCOLHA = { heygenAvatarId: null, heygenAvatarNome: null, heygenVozId:
 // eles não valem: limpa uma vez na subida (idempotente). Devolve quantas empresas foram limpas.
 export async function limparEscolhasSemConexao(): Promise<number> {
   const viti = await coreDb.empresa.findUnique({ where: { slug: slugDaViti() }, select: { id: true } });
+  // Sem achar a empresa da Viti, não limpa nada (não dá para saber de quem é a escolha).
+  if (!viti) return -1;
   const r = await db.configIA.updateMany({
     where: {
       heygenChave: null,
-      ...(viti ? { empresaId: { not: viti.id } } : {}),
+      empresaId: { not: viti.id },
       OR: [{ heygenAvatarId: { not: null } }, { heygenVozId: { not: null } }],
     },
     data: SEM_ESCOLHA,
