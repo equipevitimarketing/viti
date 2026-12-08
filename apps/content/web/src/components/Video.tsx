@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, NOME_STATUS, type Peca } from '../api'
 import { CampoTexto } from './Microfone'
+import { confirmar } from './Confirmar'
 
 const NOME_CENA: Record<string, string> = {
   manchete: 'Frase na tela', lista: 'Lista', numero: 'Número', comparacao: 'Comparação', tela_cheia: 'Tela cheia',
@@ -27,9 +28,13 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
     catch (e: any) { setMsg(e.message) }
     finally { setOcupado(false) }
   }
-  const publicar = (rede: 'instagram' | 'facebook') =>
-    confirm(rede === 'instagram' ? 'Publicar este vídeo como Reels no Instagram agora, com a legenda aprovada?' : 'Publicar este vídeo na Página do Facebook agora, com a legenda aprovada?') &&
-    acao(`/api/pecas/${peca.id}/publicar-video`, { rede })
+  const publicar = async (rede: 'instagram' | 'facebook') => {
+    const ok = await confirmar({
+      eyebrow: 'Publicação', titulo: rede === 'instagram' ? 'Publicar o Reels no Instagram?' : 'Publicar o vídeo no Facebook?', botao: 'Publicar agora',
+      topicos: [rede === 'instagram' ? 'O vídeo sai como Reels no perfil conectado, com a legenda aprovada.' : 'O vídeo sai na Página conectada, com a legenda aprovada.', <><strong>Fica público na hora.</strong> Depois de publicado, só dá para apagar direto na rede.</>],
+    })
+    if (ok) acao(`/api/pecas/${peca.id}/publicar-video`, { rede })
+  }
 
   const titulo = c?.modo === 'clone' ? 'Vídeo de opinião' : c?.modo === 'narrado' ? 'Vídeo narrado' : 'Vídeo'
 
@@ -100,7 +105,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
           <div className="acoes">
             {painel === 'ajuste'
               ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
-              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => confirm('Descartar o roteiro atual e refazer o vídeo do zero?') && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={async () => (await confirmar({ titulo: 'Refazer o vídeo do zero?', topicos: ['O roteiro atual é descartado e um novo vídeo é montado.', 'Leva alguns minutos. Você acompanha o andamento aqui.'], botao: 'Refazer do zero', tom: 'perigo' })) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
             <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>

@@ -24,7 +24,7 @@ export default function Clientes({ podeCriar, aoEntrar }: { podeCriar: boolean; 
     <>
       <div className="topo"><div><div className="eyebrow">Carteira</div><h1>Clientes</h1>
         <p className="sub">Cada cliente tem a própria linha editorial, os próprios usuários e só enxerga o que é dele.</p></div></div>
-      <table className="tabela" style={{ marginBottom: 32 }}>
+      <div className="tabela-rolagem" style={{ marginBottom: 32 }}><table className="tabela">
         <thead><tr><th>Cliente</th><th className="some">Site</th><th className="some">Plano</th><th className="some">Aprovação</th><th></th></tr></thead>
         <tbody>
           {lista.map((e) => (
@@ -37,7 +37,7 @@ export default function Clientes({ podeCriar, aoEntrar }: { podeCriar: boolean; 
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       {podeCriar && (
         <form className="cartao" onSubmit={criar} style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
           <h2>Novo cliente</h2>

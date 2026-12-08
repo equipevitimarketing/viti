@@ -3,6 +3,7 @@ import { api, ErroApi, NOME_REDE, type Peca, type Producao } from '../api'
 import { slidesEmJpeg } from './exportarSlides'
 import { capaEmJpeg, rotuloCapa } from './capaArtigo'
 import { Avatar, IconeRede } from './IconeRede'
+import { confirmar } from './Confirmar'
 
 type Dados = {
   podePublicar: boolean
@@ -32,8 +33,15 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
   const publicar = async (r: Dados['redes'][number]) => {
     if (!carrossel?.conteudo) return
     const t = textoDe(r.rede)
-    const resumo = t ? `\n\nLegenda:\n${t.slice(0, 300)}${t.length > 300 ? '…' : ''}` : '\n\n(sem legenda)'
-    if (!confirm(`Publicar agora o carrossel de ${carrossel.conteudo.slides.length} slides no ${NOME[r.rede]} (${r.conta})${r.rede === 'linkedin' ? ', como documento deslizável' : ''}? O post fica público na hora.${resumo}`)) return
+    if (!(await confirmar({
+      eyebrow: 'Publicação', titulo: `Publicar o carrossel no ${NOME[r.rede]}?`, botao: 'Publicar agora',
+      destaque: { rotulo: 'Conta', valor: r.conta ?? NOME[r.rede] },
+      topicos: [
+        `${carrossel.conteudo.slides.length} slides${r.rede === 'linkedin' ? ', como documento deslizável' : ''}, com a legenda aprovada.`,
+        <><strong>O post fica público na hora.</strong> Depois de publicado, só dá para apagar direto na rede.</>,
+      ],
+      previa: t ? { rotulo: 'Legenda', texto: t } : { rotulo: 'Legenda', texto: 'Sem legenda.' },
+    }))) return
     setMsg('')
     try {
       setOcupado(`${r.rede}:Preparando as imagens…`)
@@ -55,7 +63,15 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
   const enviarSite = async (simular: boolean) => {
     if (!artigo?.conteudo || !d?.site?.dominio) return
     const endereco = `${d.site.dominio.replace(/\/$/, '')}/${artigo.conteudo.slug}`
-    if (!simular && !confirm(`Publicar o artigo "${artigo.conteudo.titulo}" em ${endereco}?\n\nA página fica pública na hora e entra no blog e no sitemap. Antes de gravar, a plataforma guarda uma cópia de cada arquivo que muda e, se algo der errado, devolve tudo como estava.`)) return
+    if (!simular && !(await confirmar({
+      eyebrow: 'Publicação no site', titulo: `Publicar “${artigo.conteudo.titulo}”?`, botao: 'Publicar artigo',
+      destaque: { rotulo: 'Endereço', valor: endereco },
+      topicos: [
+        <><strong>A página fica pública na hora</strong> e entra no blog e no sitemap do site.</>,
+        'Antes de gravar, guardamos uma cópia de cada arquivo que muda.',
+        'Se algo der errado, tudo volta como estava, sozinho.',
+      ],
+    }))) return
     setMsg(''); setEtapasSite(null)
     try {
       setOcupado(`site:${simular ? 'Simulando…' : 'Preparando a capa…'}`)

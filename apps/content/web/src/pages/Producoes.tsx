@@ -19,7 +19,7 @@ export default function Producoes({ verCliente, empresaId }: { verCliente: boole
         <div className="cartao vazio"><h2>Nenhuma produção ainda</h2><p>Responda as 4 perguntas para gerar a primeira.</p><Link to="/nova" className="btn primario">Começar</Link></div>
       )}
       {lista && lista.length > 0 && (
-        <table className="tabela">
+        <div className="tabela-rolagem"><table className="tabela">
           <thead><tr><th>Produção</th>{verCliente && <th>Cliente</th>}<th className="some">Redes</th><th className="some">Data</th><th>Status</th></tr></thead>
           <tbody>
             {lista.map((p) => (
@@ -31,7 +31,7 @@ export default function Producoes({ verCliente, empresaId }: { verCliente: boole
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </>
   )

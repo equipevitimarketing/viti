@@ -8,12 +8,16 @@ import InsightsPeca from '../components/Insights'
 import Publicacao from '../components/Publicacao'
 import { CapaPrevia } from '../components/capaArtigo'
 import CartaoVideo from '../components/Video'
+import { confirmar } from '../components/Confirmar'
+import { ListaLonga, TextoLongo } from '../components/TextoLongo'
+import Reagendar, { motivoSemReagendar } from '../components/Reagendar'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
 export default function ProducaoPagina({ contaId }: { contaId?: string }) {
   const { id } = useParams()
   const [p, setP] = useState<Producao | null>(null)
+  const [reagendar, setReagendar] = useState(false)
 
   const carregar = useCallback(() => api<Producao>(`/api/producoes/${id}`).then(setP), [id])
   useEffect(() => { carregar() }, [carregar])
@@ -48,7 +52,9 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
           <div className="eyebrow">Produção</div>
           <h1>{p.titulo || p.tema}</h1>
           <p className="sub">{p.empresa && <><strong>{p.empresa.nome}</strong> · </>}{p.publico}</p>
-          {p.status === 'agendada' && p.agendadaPara && <p className="sub">Produção agendada para {new Date(p.agendadaPara).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.</p>}
+          {p.status === 'agendada' && p.agendadaPara && <p className="sub">Produção agendada para {new Date(p.agendadaPara).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.{' '}
+            {!motivoSemReagendar(p) && <button type="button" className="link-acao" onClick={() => setReagendar(true)}>Alterar agendamento</button>}</p>}
+          {reagendar && <Reagendar producao={p} aoFechar={() => setReagendar(false)} aoSalvar={() => { setReagendar(false); carregar() }} />}
         </div>
         <span className={`chip ${p.status}`}>{NOME_STATUS[p.status] ?? p.status}</span>
       </div>
@@ -65,11 +71,11 @@ export default function ProducaoPagina({ contaId }: { contaId?: string }) {
         <div className="cartao peca">
           <div className="peca-topo"><h2>Estratégia</h2><span className="rotulo">base de todas as peças</span></div>
           <div className="estrategia">
-            <div><div className="rotulo">Ângulo</div><p>{p.estrategia.angulo}</p>
+            <div><div className="rotulo">Ângulo</div><TextoLongo texto={p.estrategia.angulo} linhas={4} />
               <div className="rotulo" style={{ marginTop: 16 }}>Palavra-chave</div><p>{p.estrategia.palavraChave}</p></div>
             <div><div className="rotulo">Mensagens-chave</div><ul>{p.estrategia.mensagens.map((m: string) => <li key={m}>{m}</li>)}</ul>
               {p.estrategia.dados.length > 0 && <><div className="rotulo" style={{ marginTop: 16 }}>Dados usados</div>
-                <ul>{p.estrategia.dados.map((d: any) => <li key={d.fato}>{d.fato} <em>({d.fonte})</em></li>)}</ul></>}</div>
+                <ListaLonga itens={p.estrategia.dados} mostrar={3} item={(d: any) => <li key={d.fato}>{d.fato} <em>({d.fonte})</em></li>} /></>}</div>
           </div>
         </div>
       )}
@@ -189,7 +195,9 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
           <div className="acoes">
             {painel === 'ajuste'
               ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Ajustar ${alvo}` : 'Gerar nova versão'}</button>
-              : <button className="btn primario pequeno" disabled={ocupado} onClick={() => confirm(parcial ? `${titulo}: deseja refazer ${alvo} do zero? Os outros slides continuam iguais.` : `${titulo}: deseja descartar a versão atual e refazer a peça do zero? A versão atual não poderá ser recuperada.`) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Refazer ${alvo}` : 'Refazer do zero'}</button>}
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={async () => (await confirmar(parcial
+                ? { eyebrow: titulo, titulo: `Refazer ${alvo} do zero?`, topicos: [`${alvo.charAt(0).toUpperCase() + alvo.slice(1)} é recriado do zero.`, 'Os outros slides continuam exatamente iguais.'], botao: `Refazer ${alvo}`, tom: 'perigo' }
+                : { eyebrow: titulo, titulo: 'Refazer a peça do zero?', topicos: ['A versão atual é descartada e uma nova é criada.', <><strong>A versão atual não poderá ser recuperada.</strong></>], botao: 'Refazer do zero', tom: 'perigo' })) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Refazer ${alvo}` : 'Refazer do zero'}</button>}
             <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>

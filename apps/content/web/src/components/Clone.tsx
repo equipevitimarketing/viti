@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { confirmar } from './Confirmar'
 
 type Avatar = { id: string; nome: string; tipo: string; foto: string | null; vozPadrao: string | null; status: string | null }
 type Voz = { id: string; nome: string; idioma: string | null; status: string | null }
@@ -29,7 +30,7 @@ export default function ConfigClone({ empresaId }: { empresaId: string }) {
 
   const c = d.conexao
   const conectar = async (valor: string | null) => {
-    if (valor === null && !confirm('Voltar para a conta da Viti? O clone e a voz escolhidos serão limpos.')) return
+    if (valor === null && !(await confirmar({ titulo: 'Voltar para a conta da Viti?', topicos: ['O clone e a voz escolhidos para este cliente são limpos.', 'Os próximos vídeos usam a conta padrão da Viti.'], botao: 'Voltar para a Viti', tom: 'perigo' }))) return
     setTestando(true); setMsg('')
     try {
       await api(`/api/heygen/${empresaId}/chave`, { metodo: 'PUT', corpo: { chave: valor } })

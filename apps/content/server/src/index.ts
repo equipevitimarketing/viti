@@ -164,6 +164,40 @@ app.post("/api/producoes/:id/iniciar", { preHandler: exigeLogin }, async (req, r
   return { ok: true };
 });
 
+// Reagendar pelo cronograma (arrastar ou "Alterar agendamento").
+// Agendada: muda o horário da geração na fila. Já gerada e ainda não publicada: muda só a data no cronograma.
+// Recusa produção gerando agora, publicada (toda ou em parte) e datas no passado.
+app.patch("/api/producoes/:id/agenda", { preHandler: exigeLogin }, async (req, rep) => {
+  const p = await producaoDoPedido(req, (req.params as { id: string }).id);
+  if (!p) return rep.code(404).send({ erro: "Produção não encontrada" });
+  // null = volta para a data de criação (só para produção já gerada; usado no "Desfazer").
+  const { agendadaPara } = z.object({ agendadaPara: z.iso.datetime({ offset: true }).nullable() }).parse(req.body);
+  const quando = agendadaPara ? new Date(agendadaPara) : null;
+  if (p.status === "publicada" || p.pecas.some((x) => x.status === "publicada"))
+    return rep.code(409).send({ erro: "Esta produção já foi publicada e não pode mudar de data." });
+  if (p.status === "gerando" || p.pecas.some((x) => x.status === "gerando"))
+    return rep.code(409).send({ erro: "Esta produção está sendo preparada agora. Espere terminar para mudar a data." });
+
+  if (p.status === "agendada") {
+    if (!quando || quando.getTime() < Date.now() - 60_000) return rep.code(400).send({ erro: "Escolha um horário a partir de agora." });
+    const atraso = Math.max(0, quando.getTime() - Date.now());
+    const job = await filaGeracao.getJob(`estrategia-${p.id}`);
+    if (job) try {
+      const estado = await job.getState();
+      if (estado === "delayed") await job.changeDelay(atraso);
+      else if (estado === "waiting" || estado === "prioritized") {
+        // Já saiu da espera mas ninguém pegou: volta para a espera com o novo horário (ou segue se for agora).
+        if (atraso > 0) { await job.remove(); await iniciarProducao(p.id, atraso); }
+      } else return rep.code(409).send({ erro: "Esta produção começou a ser preparada agora. Espere terminar para mudar a data." });
+    } catch {
+      return rep.code(409).send({ erro: "Esta produção começou a ser preparada agora. Espere terminar para mudar a data." });
+    }
+    // Sem tarefa na fila: ainda aguardando anexos; /iniciar usa a data nova.
+  }
+  const nova = await db.producao.update({ where: { id: p.id }, data: { agendadaPara: quando }, select: { id: true, agendadaPara: true, status: true } });
+  return nova;
+});
+
 // --- Anexos da produção: mídias, referências e instruções que valem só para ela ---
 const PAPEIS_ANEXO = ["midia", "referencia", "instrucao"] as const;
 const VIDEOS: Record<string, string> = { ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm" };
