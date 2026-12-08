@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 // Redes que o cliente pode marcar na configuração.
 export const REDES = {
   site: { nome: "Site / blog", conexao: null, campo: "Endereço do site ou do blog" },
-  instagram: { nome: "Instagram", conexao: "meta", campo: "@ do perfil (precisa ser conta profissional ligada a uma página do Facebook)" },
+  instagram: { nome: "Instagram", conexao: "meta", campo: "@ do perfil (conta Comercial ou Criador de conteúdo)" },
   facebook: { nome: "Facebook", conexao: "meta", campo: "Link da página do Facebook" },
   linkedin: { nome: "LinkedIn", conexao: "linkedin", campo: "Link da página da empresa no LinkedIn" },
   youtube: { nome: "YouTube", conexao: "google", campo: "Link do canal" },
@@ -20,7 +20,18 @@ export const PROVEDORES = {
     id: () => process.env.META_APP_ID, segredo: () => process.env.META_APP_SECRET,
     autorizar: () => `https://www.facebook.com/${V()}/dialog/oauth`,
     token: () => `https://graph.facebook.com/${V()}/oauth/access_token`,
-    escopos: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish", "business_management"],
+    // Só o que a publicação usa: cada permissão a mais é mais uma a justificar na revisão da Meta.
+    escopos: ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish"],
+    separador: ",", chaveId: "client_id",
+  },
+  // Login direto pelo Instagram (conta Comercial ou Criador sem Página). Usa o ID e o segredo do app do Instagram,
+  // que ficam no painel da Meta em Instagram > Configuração da API com login do Instagram (são outros, não os do app Meta).
+  instagram: {
+    nome: "Instagram",
+    id: () => process.env.INSTAGRAM_APP_ID, segredo: () => process.env.INSTAGRAM_APP_SECRET,
+    autorizar: () => "https://www.instagram.com/oauth/authorize",
+    token: () => "https://api.instagram.com/oauth/access_token",
+    escopos: ["instagram_business_basic", "instagram_business_content_publish"],
     separador: ",", chaveId: "client_id",
   },
   linkedin: {
@@ -62,7 +73,10 @@ export function urlAutorizacao(p: Provedor, state: string) {
   // LinkedIn: escopos ajustáveis pelo .env (LINKEDIN_ESCOPOS, separados por espaço) conforme o que o app tem liberado.
   if (p === "linkedin" && process.env.LINKEDIN_ESCOPOS) q.set("scope", process.env.LINKEDIN_ESCOPOS.trim().split(/[\s,]+/).join(" "));
   // Login do Facebook para Empresas pode usar uma configuração (config_id) no lugar dos escopos.
+  if (p === "meta" && process.env.META_ESCOPOS) q.set("scope", process.env.META_ESCOPOS.trim().split(/[\s,]+/).join(","));
   if (p === "meta" && process.env.META_CONFIG_ID) { q.delete("scope"); q.set("config_id", process.env.META_CONFIG_ID); }
+  // Instagram: sempre pede o login de novo, para a pessoa escolher a conta certa (e não a que estiver aberta no navegador).
+  if (p === "instagram") q.set("force_reauth", "true");
   return `${c.autorizar()}?${q}`;
 }
 
@@ -72,9 +86,11 @@ export async function trocarCodigo(p: Provedor, code: string) {
     [c.chaveId]: c.id()!, client_secret: c.segredo()!, code, redirect_uri: urlRetorno(p), grant_type: "authorization_code",
   });
   const r = await fetch(c.token(), { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo });
-  const d = (await r.json().catch(() => ({}))) as Record<string, any>;
-  if (!r.ok || !d.access_token) throw new Error(d.error_description ?? d.error?.message ?? d.error ?? `A rede recusou a conexão (${r.status})`);
-  return { token: d.access_token as string, renovar: (d.refresh_token as string | undefined) ?? null, expiraEm: d.expires_in ? new Date(Date.now() + Number(d.expires_in) * 1000) : null };
+  const bruto = (await r.json().catch(() => ({}))) as Record<string, any>;
+  // O Instagram responde { data: [{ access_token, user_id, permissions }] } (ou plano, nas versões antigas).
+  const d = Array.isArray(bruto.data) ? { ...bruto, ...bruto.data[0] } : bruto;
+  if (!r.ok || !d.access_token) throw new Error(d.error_description ?? d.error_message ?? d.error?.message ?? d.error ?? `A rede recusou a conexão (${r.status})`);
+  return { token: d.access_token as string, usuarioId: d.user_id != null ? String(d.user_id) : null, renovar: (d.refresh_token as string | undefined) ?? null, expiraEm: d.expires_in ? new Date(Date.now() + Number(d.expires_in) * 1000) : null };
 }
 
 // Dados públicos da conta conectada (nome, páginas), para mostrar na tela.

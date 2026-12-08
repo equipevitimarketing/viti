@@ -38,7 +38,10 @@ const CATALOGO = [
 export const IDS_INTEGRACOES = CATALOGO.map((x) => x.id);
 
 function contaMeta(rede: string, dados: unknown) {
-  const d = dados as { paginaId?: string; paginas?: Pagina[] } | null;
+  const d = dados as { paginaId?: string; paginas?: Pagina[]; confirmada?: boolean } | null;
+  // Várias Páginas ainda sem a desta empresa confirmada: não mostra nome nem foto (podem ser de outra empresa) e não publica.
+  if (d?.paginas && (d.confirmada === false || (d.confirmada === undefined && d.paginas.length > 1)))
+    return { conta: "Falta confirmar a Página", foto: null, valida: true, pendente: true };
   const pg = d?.paginas?.find((x) => x.id === d.paginaId) ?? (rede === "instagram" ? d?.paginas?.find((x) => x.igId) : d?.paginas?.[0]);
   if (!pg) return { conta: null, foto: null, valida: false };
   if (rede === "instagram") {
@@ -85,22 +88,24 @@ export function montarIntegracoes(opts: { contas: ContaRede[]; video: ConfigVide
       };
     }
 
-    const disponivel = !!c.provedor && opts.provedorPronto(c.provedor);
-    const expirada = r?.status === "expirada" || (r?.status === "conectada" && !!r.expiraEm && r.expiraEm < agora && c.provedor !== "meta");
+    // Instagram também entra pelo login direto (provedor "instagram"), que vence se ficar 60 dias sem renovar.
+    const direto = (r?.dados as { modo?: string } | null)?.modo === "instagram";
+    const disponivel = !!c.provedor && (opts.provedorPronto(c.provedor) || (c.id === "instagram" && opts.provedorPronto("instagram")));
+    const expirada = r?.status === "expirada" || (r?.status === "conectada" && !!r.expiraEm && r.expiraEm < agora && (c.provedor !== "meta" || direto));
     let conectada = r?.status === "conectada" && !expirada;
-    let conta: string | null = null, foto: string | null = null;
+    let conta: string | null = null, foto: string | null = null, pendente = false;
     if (conectada) {
       if (c.provedor === "meta" || c.provedor === "linkedin") {
         const m = contaMeta(c.id, r!.dados);
-        conta = m.conta; foto = m.foto;
+        conta = m.conta; foto = m.foto; pendente = !!(m as { pendente?: boolean }).pendente;
         if (!m.valida) conectada = false;
       } else conta = ((r!.dados as { conta?: string } | null)?.conta) ?? null;
     }
     const estado: EstadoIntegracao = conectada ? "conectada" : expirada ? "expirada" : !disponivel ? "em_breve" : "nao_conectada";
     return {
-      ...base, estado, publica: conectada && c.publicacaoPronta,
+      ...base, estado, publica: conectada && !pendente && c.publicacaoPronta,
       conta, foto, conectadoEm: conectada ? r?.conectadoEm?.toISOString() ?? null : null,
-      ...(opts.root ? { fornecedor: c.provedor === "meta" ? "Meta" : c.provedor === "google" ? "Google" : c.nome } : {}),
+      ...(opts.root ? { fornecedor: c.provedor === "meta" ? (direto ? "Instagram (login direto)" : "Meta") : c.provedor === "google" ? "Google" : c.nome } : {}),
     };
   });
 }
