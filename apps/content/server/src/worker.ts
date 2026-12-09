@@ -8,6 +8,8 @@ import { gerarEstruturado, modoDemo } from "./gerar/claude.js";
 import { Artigo, Carrossel, Estrategia, GuiaMarca, Legenda, RoteiroVideo } from "./gerar/esquemas.js";
 import { FORMATOS_CARROSSEL, PEDIDO_GUIA, modeloCarrossel, modeloFixo, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao, type ModeloCarrossel } from "./gerar/pedidos.js";
 import { filaVideo } from "./lib/fila.js";
+import { Prisma } from "./generated/prisma/client.js";
+import { condicaoTarefa, enfileirarPeca, novaTarefa, tarefaValida } from "./lib/interromper.js";
 import { lerFonte } from "./video/lerFonte.js";
 import { IMAGENS } from "./lib/marca.js";
 import { anexosParaGeracao, blocosDosMateriais, marcaParaGeracao } from "./lib/marca.js";
@@ -43,12 +45,14 @@ async function rodarEstrategia(producaoId: string) {
   }
   await db.producao.update({ where: { id: p.id }, data: { estrategia, titulo: estrategia.titulo } });
   const temArtigo = p.pecas.some((x) => x.tipo === "artigo");
-  for (const peca of p.pecas) {
+  // Lê de novo: peça interrompida enquanto a estratégia era escrita fica parada.
+  const pecas = await db.peca.findMany({ where: { producaoId: p.id, status: "na_fila", tarefa: null } });
+  for (const peca of pecas) {
     if (peca.tipo === "video") {
       // sem modo = vídeo gravado pelo cliente (envio do bruto). Com artigo, o vídeo espera o artigo ficar pronto.
       if (!p.videoModo || temArtigo) continue;
     }
-    await filaGeracao.add("peca", { etapa: "peca", pecaId: peca.id });
+    await enfileirarPeca(peca.id);
   }
 }
 
@@ -63,10 +67,12 @@ async function proximoFormato(empresaId: string, pecaId: string): Promise<Modelo
   return FORMATOS_CARROSSEL[(i + 1) % FORMATOS_CARROSSEL.length];
 }
 
-async function rodarPeca(pecaId: string) {
+async function rodarPeca(pecaId: string, tarefa?: string) {
   const antes = await db.peca.findUniqueOrThrow({ where: { id: pecaId } });
-  if (antes.tipo === "video") return rodarRoteiroVideo(pecaId);
-  const peca = await db.peca.update({ where: { id: pecaId }, data: { status: "gerando", erro: null } });
+  if (antes.tipo === "video") return rodarRoteiroVideo(pecaId, tarefa);
+  // interrompida antes de começar: não faz nada
+  if (!(await db.peca.updateMany({ where: condicaoTarefa(pecaId, tarefa), data: { status: "gerando", erro: null } })).count) return;
+  const peca = await db.peca.findUniqueOrThrow({ where: { id: pecaId } });
   const p = await db.producao.findUniqueOrThrow({ where: { id: peca.producaoId } });
   const estrategia = p.estrategia as Estrategia;
   const cliente = await carregarCliente(p.empresaId);
@@ -114,19 +120,22 @@ async function rodarPeca(pecaId: string) {
 
   // Cliente em "publicar direto" não revisa: a peça já sai aprovada.
   const status = cliente.aprovacao === "direto" ? "aprovada" : "pronta";
-  await db.peca.update({ where: { id: peca.id }, data: { conteudo: conteudo as object, status } });
+  // Só grava se ninguém interrompeu enquanto gerava. Pronta: a versão guardada para interromper não é mais necessária.
+  const gravou = await db.peca.updateMany({ where: condicaoTarefa(peca.id, tarefa), data: { conteudo: conteudo as object, status, tarefa: null, anterior: Prisma.DbNull } });
+  if (!gravou.count) { console.log(`peça ${peca.id} interrompida: resultado descartado`); return; }
   await atualizarStatusProducao(p.id);
   // artigo pronto: o vídeo de opinião parte dele
   if (peca.tipo === "artigo" && p.videoModo) {
-    const video = await db.peca.findFirst({ where: { producaoId: p.id, tipo: "video", status: "na_fila", versao: 1 } });
-    if (video) await filaGeracao.add("peca", { etapa: "peca", pecaId: video.id }, { jobId: `video-roteiro-${video.id}`, removeOnComplete: true, removeOnFail: true });
+    const video = await db.peca.findFirst({ where: { producaoId: p.id, tipo: "video", status: "na_fila", versao: 1, tarefa: null } });
+    if (video) await enfileirarPeca(video.id);
   }
   console.log(`peça ${peca.id} (${peca.tipo}${peca.rede ? `/${peca.rede}` : ""}) v${peca.versao}${peca.refazer ? " refeita" : ""} pronta`);
 }
 
 // Vídeo de opinião (clone) ou narrado: o Claude escreve a fala e o plano de cenas; a montagem vai para a fila de vídeo.
-async function rodarRoteiroVideo(pecaId: string) {
-  const peca = await db.peca.update({ where: { id: pecaId }, data: { status: "gerando", erro: null } });
+async function rodarRoteiroVideo(pecaId: string, tarefa?: string) {
+  if (!(await db.peca.updateMany({ where: condicaoTarefa(pecaId, tarefa), data: { status: "gerando", erro: null } })).count) return;
+  const peca = await db.peca.findUniqueOrThrow({ where: { id: pecaId } });
   const p = await db.producao.findUniqueOrThrow({ where: { id: peca.producaoId }, include: { pecas: true } });
   const modo = p.videoModo === "clone" ? "clone" : "narrado";
   if (modoDemo()) throw new Error("O vídeo precisa da chave do Claude no servidor.");
@@ -148,8 +157,11 @@ async function rodarRoteiroVideo(pecaId: string) {
   const anexos = await anexosParaGeracao(p.id, p.instrucoes, peca.id);
   const pedido = pedidoVideo(modo, cliente, p, p.estrategia as Estrategia, fonte, imagens, textoArtigo, anterior, (peca.ajustes as Ajuste[] | null) ?? [], peca.refazer);
   const roteiro = await gerarEstruturado(RoteiroVideo, comAnexos(anexos.blocos, pedido), await modeloPara(p.empresaId, "video"));
-  await db.peca.update({ where: { id: peca.id }, data: { conteudo: { modo, roteiro, render: { status: "na_fila", etapa: "Na fila da montagem" } } } });
-  await filaVideo.add("montar", { pecaId: peca.id, versao: peca.versao }, { jobId: `video-${peca.id}-v${peca.versao}`, attempts: 1, removeOnComplete: true, removeOnFail: true });
+  // A montagem segue com o mesmo código: interromper agora também para a montagem.
+  const codigo = tarefa ?? novaTarefa();
+  const gravou = await db.peca.updateMany({ where: condicaoTarefa(peca.id, tarefa), data: { tarefa: codigo, conteudo: { modo, roteiro, render: { status: "na_fila", etapa: "Na fila da montagem" } } } });
+  if (!gravou.count) { console.log(`vídeo ${peca.id} interrompido: roteiro descartado`); return; }
+  await filaVideo.add("montar", { pecaId: peca.id, versao: peca.versao, tarefa: codigo }, { jobId: `video-${peca.id}-${codigo}`, attempts: 1, removeOnComplete: true, removeOnFail: true });
   console.log(`roteiro do vídeo ${peca.id} v${peca.versao} (${modo}) pronto; montagem na fila`);
 }
 
@@ -168,7 +180,7 @@ const worker = new Worker<TarefaGeracao>(
     console.log(`tarefa ${job.data.etapa} ${JSON.stringify(job.data)}`);
     if (job.data.etapa === "estrategia") return rodarEstrategia(job.data.producaoId);
     if (job.data.etapa === "marca") return rodarMarca(job.data.empresaId);
-    return rodarPeca(job.data.pecaId);
+    return rodarPeca(job.data.pecaId, job.data.tarefa);
   },
   { connection: conexao, concurrency: Number(process.env.GERACAO_CONCORRENCIA ?? 4) },
 );
@@ -177,13 +189,15 @@ worker.on("failed", async (job, err) => {
   console.error("falhou", job?.data, err.message);
   if (!job) return;
   if (job.data.etapa === "peca") {
-    const peca = await db.peca.update({ where: { id: job.data.pecaId }, data: { status: "erro", erro: err.message } });
+    // interrompida enquanto gerava: a peça já voltou para a versão anterior
+    if (!(await tarefaValida(job.data.pecaId, job.data.tarefa))) return;
+    const peca = await db.peca.update({ where: { id: job.data.pecaId }, data: { status: "erro", erro: err.message, tarefa: null } });
     await atualizarStatusProducao(peca.producaoId);
     // artigo falhou: o vídeo de opinião não fica esperando por ele
     if (peca.tipo === "artigo") {
-      const video = await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "video", status: "na_fila", versao: 1 } });
+      const video = await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "video", status: "na_fila", versao: 1, tarefa: null } });
       const p = await db.producao.findUnique({ where: { id: peca.producaoId } });
-      if (video && p?.videoModo) await filaGeracao.add("peca", { etapa: "peca", pecaId: video.id }, { jobId: `video-roteiro-${video.id}`, removeOnComplete: true, removeOnFail: true });
+      if (video && p?.videoModo) await enfileirarPeca(video.id);
     }
   } else if (job.data.etapa === "marca") {
     await db.guiaMarca.update({ where: { empresaId: job.data.empresaId }, data: { status: "erro", erro: err.message } }).catch(() => {});

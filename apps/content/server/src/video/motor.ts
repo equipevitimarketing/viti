@@ -85,7 +85,7 @@ export async function stills(dir: string, tempos: number[], saida: string) {
 export type Clone = { arquivo: string; alpha: boolean };
 
 // Render completo: quadros da página (fundo + motion + legenda) -> ffmpeg com o clone por cima, voz e efeitos.
-export async function renderizar(o: { dir: string; plano: Plano; voz: string; clone?: Clone | null; saida: string; capa: string; aoProgresso?: (p: number) => void }) {
+export async function renderizar(o: { dir: string; plano: Plano; voz: string; clone?: Clone | null; saida: string; capa: string; aoProgresso?: (p: number) => void; parar?: () => boolean }) {
   const { dir, plano } = o;
   const browser = await chromium.launch();
   try {
@@ -123,7 +123,11 @@ export async function renderizar(o: { dir: string; plano: Plano; voz: string; cl
     for (let f = 0; f < nf; f++) {
       await seek(page, f / FPS);
       await escrever(await page.screenshot({ type: "jpeg", quality: 90 }));
-      if (f % 30 === 0) o.aoProgresso?.(f / nf);
+      if (f % 30 === 0) {
+        o.aoProgresso?.(f / nf);
+        // produção interrompida: encerra o ffmpeg e para de gerar quadros
+        if (o.parar?.()) { ff.kill("SIGKILL"); fim.catch(() => {}); const e = new Error("Produção interrompida"); e.name = "Interrompida"; throw e; }
+      }
     }
     ff.stdin.end();
     await fim;

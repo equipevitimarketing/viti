@@ -18,6 +18,8 @@ export async function api<T = any>(url: string, opcoes: { metodo?: string; corpo
 export type Peca = {
   id: string; tipo: 'artigo' | 'carrossel' | 'legenda' | 'video'; rede: string | null;
   versao: number; status: string; conteudo: any; pedidoAjuste: string | null; erro: string | null; refazer?: boolean;
+  // versão guardada enquanto a nova é feita (dá para interromper e voltar a ela)
+  anterior?: { versao: number } | null;
 };
 export type Producao = {
   id: string; titulo: string; tema: string; publico: string; cta: string; material: string;

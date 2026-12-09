@@ -26,6 +26,7 @@ import type { Ajuste } from "./gerar/pedidos.js";
 import type { GuiaMarca } from "./gerar/esquemas.js";
 import { db } from "./lib/db.js";
 import { Prisma } from "./generated/prisma/client.js";
+import { EM_ANDAMENTO, enfileirarPeca, interromperPeca, novaTarefa, retrato } from "./lib/interromper.js";
 import { filaGeracao, filaVideo } from "./lib/fila.js";
 import { FORMATOS, pecasParaFormatos, type Formatos } from "./lib/formatos.js";
 import { atualizarStatusProducao } from "./lib/status.js";
@@ -800,8 +801,10 @@ app.post("/api/pecas/:id/remontar", { preHandler: exigeLogin }, async (req, rep)
   const c = peca.conteudo as { roteiro?: unknown; render?: Record<string, unknown> } | null;
   if (!c?.roteiro) return rep.code(409).send({ erro: "O roteiro ainda não foi escrito" });
   if (["aprovada", "publicada"].includes(peca.status)) return rep.code(409).send({ erro: "Reabra o vídeo antes de montar de novo" });
-  await db.peca.update({ where: { id: peca.id }, data: { status: "gerando", erro: null, conteudo: { ...c, render: { status: "na_fila", etapa: "Na fila da montagem" } } as object } });
-  await filaVideo.add("montar", { pecaId: peca.id, versao: peca.versao }, { jobId: `video-${peca.id}-v${peca.versao}-${Date.now()}`, attempts: 1, removeOnComplete: true, removeOnFail: true });
+  const tarefa = novaTarefa();
+  const anterior = retrato(peca);
+  await db.peca.update({ where: { id: peca.id }, data: { status: "gerando", erro: null, tarefa, anterior: (anterior ?? Prisma.DbNull) as Prisma.InputJsonValue, conteudo: { ...c, render: { status: "na_fila", etapa: "Na fila da montagem" } } as object } });
+  await filaVideo.add("montar", { pecaId: peca.id, versao: peca.versao, tarefa }, { jobId: `video-${peca.id}-${tarefa}`, attempts: 1, removeOnComplete: true, removeOnFail: true });
   await atualizarStatusProducao(peca.producaoId);
   return { ok: true };
 });
@@ -1076,16 +1079,30 @@ app.post("/api/pecas/:id/desaprovar", { preHandler: exigeLogin }, async (req, re
 });
 
 // Pedido de ajuste ou "refazer do zero": guarda o histórico e põe a peça de volta na fila.
-async function novaVersao(pecaId: string, versao: number, historico: unknown, pedido: string, modo: Ajuste["modo"], slides?: number[]) {
-  const ajustes = [...((historico as Ajuste[] | null) ?? []), { versao: versao + 1, pedido, modo, em: new Date().toISOString(), ...(slides?.length ? { slides } : {}) }];
+// A versão atual fica guardada (Peca.anterior) até a nova ficar pronta, para dar para interromper e voltar a ela.
+async function novaVersao(peca: Parameters<typeof retrato>[0], pedido: string, modo: Ajuste["modo"], slides?: number[]) {
+  const { id: pecaId, versao } = peca;
+  const ajustes = [...((peca.ajustes as Ajuste[] | null) ?? []), { versao: versao + 1, pedido, modo, em: new Date().toISOString(), ...(slides?.length ? { slides } : {}) }];
+  const anterior = retrato(peca);
+  const tarefa = novaTarefa();
   const nova = await db.peca.update({
     where: { id: pecaId },
-    data: { status: "na_fila", pedidoAjuste: pedido || null, versao: versao + 1, refazer: modo === "refazer", ajustes },
+    data: { status: "na_fila", pedidoAjuste: pedido || null, versao: versao + 1, refazer: modo === "refazer", ajustes, tarefa, anterior: (anterior ?? Prisma.DbNull) as Prisma.InputJsonValue },
   });
   await atualizarStatusProducao(nova.producaoId);
-  await filaGeracao.add("peca", { etapa: "peca", pecaId });
+  await enfileirarPeca(pecaId, tarefa);
   return nova;
 }
+
+// Interrompe a peça em produção (ex.: refazer pedido sem querer) e volta para a versão anterior.
+app.post("/api/pecas/:id/interromper", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
+  if (!EM_ANDAMENTO.includes(peca.status)) return rep.code(409).send({ erro: "Esta peça não está em produção" });
+  const r = await interromperPeca(peca);
+  if (!r.interrompida) return rep.code(409).send({ erro: "A peça acabou de ficar pronta" });
+  return { ok: true, voltou: r.voltou };
+});
 
 // Slides escolhidos no carrossel (1 em diante). Todos ou nenhum = peça inteira.
 const SlidesEscolhidos = z.array(z.number().int().min(1).max(20)).max(20).optional();
@@ -1101,7 +1118,7 @@ app.post("/api/pecas/:id/ajuste", { preHandler: exigeLogin }, async (req, rep) =
   if (!peca) return rep.code(404).send({ erro: "Peça não encontrada" });
   if (peca.status === "aprovada" || peca.status === "publicada") return rep.code(409).send({ erro: "Reabra a peça antes de pedir ajuste" });
   const { pedido, slides } = z.object({ pedido: z.string().trim().min(3), slides: SlidesEscolhidos }).parse(req.body);
-  return novaVersao(peca.id, peca.versao, peca.ajustes, pedido, "ajuste", slidesValidos(peca, slides));
+  return novaVersao(peca, pedido, "ajuste", slidesValidos(peca, slides));
 });
 
 // Descarta a peça atual e gera outra do zero, seguindo os comandos (opcionais).
@@ -1112,7 +1129,7 @@ app.post("/api/pecas/:id/refazer", { preHandler: exigeLogin }, async (req, rep) 
   if (peca.status === "aprovada" && !podeAprovar(req.user, peca.producao.empresaId))
     return rep.code(403).send({ erro: "Só quem aprova pode refazer uma peça aprovada" });
   const { comandos, slides } = z.object({ comandos: z.string().trim().default(""), slides: SlidesEscolhidos }).parse(req.body ?? {});
-  return novaVersao(peca.id, peca.versao, peca.ajustes, comandos, "refazer", slidesValidos(peca, slides));
+  return novaVersao(peca, comandos, "refazer", slidesValidos(peca, slides));
 });
 
 // --- Identidade da marca do cliente ---

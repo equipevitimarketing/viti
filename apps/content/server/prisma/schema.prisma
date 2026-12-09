@@ -59,6 +59,11 @@ model Peca {
   ajustes     Json?
   // true = "Refazer": gera do zero com os comandos, sem partir da versão anterior.
   refazer     Boolean  @default(false)
+  // Pedido em andamento: cada envio para a fila ganha um código novo. Interromper apaga o código,
+  // e o trabalho que ainda estiver rodando com o código antigo não grava mais nada.
+  tarefa      String?
+  // Como a peça estava antes do ajuste, do refazer ou da nova montagem, para voltar a ela ao interromper.
+  anterior    Json?
   erro        String?  @db.Text
   atualizadoEm DateTime @updatedAt
   criadoEm    DateTime @default(now())
