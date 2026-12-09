@@ -3,6 +3,7 @@ import { api, NOME_STATUS, type Peca } from '../api'
 import { CampoTexto } from './Microfone'
 import { confirmar } from './Confirmar'
 import ConviteIntegracao from './ConviteIntegracao'
+import BotaoInterromper from './Interromper'
 import type { Integracoes } from '../lib/integracoes'
 
 const NOME_CENA: Record<string, string> = {
@@ -50,6 +51,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
           <span className={`chip ${peca.status}`}>{NOME_STATUS[peca.status] ?? peca.status}</span>
           {peca.versao > 1 && <span className="versao">versão {peca.versao}</span>}
         </div>
+        {andamento && <BotaoInterromper peca={peca} aoMudar={aoMudar} />}
         {!andamento && roteiro && (
           <div className="acoes">
             {pronto && <a className="btn pequeno" href={`/api/pecas/${peca.id}/video?baixar=1`}>Baixar MP4</a>}
@@ -116,7 +118,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
           <div className="acoes">
             {painel === 'ajuste'
               ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido })}>Gerar nova versão</button>
-              : <button className="btn primario pequeno" disabled={ocupado} onClick={async () => (await confirmar({ titulo: 'Refazer o vídeo do zero?', topicos: ['O roteiro atual é descartado e um novo vídeo é montado.', 'Leva alguns minutos. Você acompanha o andamento aqui.'], botao: 'Refazer do zero', tom: 'perigo' })) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
+              : <button className="btn primario pequeno" disabled={ocupado} onClick={async () => (await confirmar({ titulo: 'Refazer o vídeo do zero?', topicos: ['O roteiro atual é descartado e um novo vídeo é montado.', 'Leva alguns minutos. Você acompanha o andamento aqui e pode interromper para voltar ao vídeo atual.'], botao: 'Refazer do zero', tom: 'perigo' })) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido })}>Refazer do zero</button>}
             <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>

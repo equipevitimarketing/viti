@@ -2,7 +2,7 @@
 // Um vídeo por vez (RENDER_CONCORRENCIA=1) para não disputar a CPU com o painel.
 import "dotenv/config";
 import { Worker } from "bullmq";
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { coreDb } from "@viti/core";
@@ -10,6 +10,8 @@ import { db } from "./lib/db.js";
 import { conexao, type TarefaVideo } from "./lib/fila.js";
 import { IMAGENS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { atualizarStatusProducao } from "./lib/status.js";
+import { Prisma } from "./generated/prisma/client.js";
+import { Interrompida, condicaoTarefa, tarefaValida } from "./lib/interromper.js";
 import type { RoteiroVideo } from "./gerar/esquemas.js";
 import { printDaFonte } from "./video/fonte.js";
 import { baixar, criarVideoClone, esperarVideo, gerarFala, palavrasDoSrt } from "./video/heygen.js";
@@ -19,25 +21,42 @@ import { duracaoDe, prepararPagina, renderizar, rodar, stills, type Clone, type 
 type Render = { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string; heygenId?: string; montadoEm?: string };
 type Conteudo = { modo: "clone" | "narrado"; roteiro: RoteiroVideo; render?: Render };
 
-async function etapa(pecaId: string, render: Render) {
-  const p = await db.peca.findUnique({ where: { id: pecaId } });
-  const c = (p?.conteudo as Conteudo | null) ?? null;
+// Grava o andamento. Se a produção foi interrompida, para aqui (sem mexer na versão que voltou).
+async function etapaDe(pecaId: string, tarefa: string | undefined, render: Render) {
+  const p = await db.peca.findFirst({ where: condicaoTarefa(pecaId, tarefa) });
+  if (!p) throw new Interrompida();
+  const c = (p.conteudo as Conteudo | null) ?? null;
   if (!c) return;
-  await db.peca.update({ where: { id: pecaId }, data: { conteudo: { ...c, render: { ...c.render, ...render } } } });
+  const r = await db.peca.updateMany({ where: condicaoTarefa(pecaId, tarefa), data: { conteudo: { ...c, render: { ...c.render, ...render } } } });
+  if (!r.count) throw new Interrompida();
 }
+
+const carregar = (pecaId: string) => db.peca.findUniqueOrThrow({ where: { id: pecaId }, include: { producao: true } });
 
 export const pastaVideo = (producaoId: string, pecaId: string, versao: number) => path.join(pastaProducao(producaoId), "video", `${pecaId}-v${versao}`);
 
-async function montar({ pecaId, versao }: TarefaVideo) {
+async function montar({ pecaId, versao, tarefa }: TarefaVideo) {
   const peca = await db.peca.findUniqueOrThrow({ where: { id: pecaId }, include: { producao: true } });
   if (peca.versao !== versao) return; // já pediram outra versão
+  if (!(await tarefaValida(pecaId, tarefa))) return; // interrompida antes de começar
+  // Monta numa pasta à parte: o vídeo que já existia só é trocado no fim, então interromper não perde nada.
+  const pronta = pastaVideo(peca.producaoId, peca.id, versao);
+  const dir = `${pronta}.montando-${tarefa ?? Date.now()}`;
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  try {
+    await montarEm(dir, pronta, peca, versao, tarefa);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function montarEm(dir: string, pronta: string, peca: Awaited<ReturnType<typeof carregar>>, versao: number, tarefa?: string) {
+  const etapa = (pecaId: string, render: Render) => etapaDe(pecaId, tarefa, render);
   const c = peca.conteudo as Conteudo;
   const p = peca.producao;
   const r = c.roteiro;
   const modo = c.modo;
-  const dir = pastaVideo(p.id, peca.id, versao);
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
   const avisos: string[] = [];
 
   const cfg = await db.configIA.findUnique({ where: { empresaId: p.empresaId } });
@@ -148,21 +167,26 @@ async function montar({ pecaId, versao }: TarefaVideo) {
   avisos.push(...(await stills(dir, tempos, path.join(dir, "qa.jpg"))));
   await etapa(peca.id, { status: "montando", etapa: "Montando o vídeo", progresso: 0 });
   let ultimo = 0;
+  let parar = false;
   await renderizar({
     dir, plano, voz, clone, saida: path.join(dir, "final.mp4"), capa: path.join(dir, "capa.jpg"),
-    aoProgresso: (x) => { if (x - ultimo >= 0.1) { ultimo = x; void etapa(peca.id, { status: "montando", etapa: `Montando o vídeo (${Math.round(x * 100)}%)`, progresso: x }); } },
+    aoProgresso: (x) => { if (x - ultimo >= 0.1) { ultimo = x; etapa(peca.id, { status: "montando", etapa: `Montando o vídeo (${Math.round(x * 100)}%)`, progresso: x }).catch((e) => { if (e instanceof Interrompida) parar = true; }); } },
+    parar: () => parar,
   });
 
   // 5. Pronto para revisar (ou já aprovado, se o cliente publica direto)
-  const atual = await db.peca.findUniqueOrThrow({ where: { id: peca.id } });
-  if (atual.versao !== versao) return;
+  const atual = await db.peca.findFirst({ where: condicaoTarefa(peca.id, tarefa) });
+  if (!atual || atual.versao !== versao) throw new Interrompida();
+  // troca o vídeo desta versão pelo novo só agora
+  await rm(pronta, { recursive: true, force: true });
+  await rename(dir, pronta);
   const status = empresa?.aprovacao === "direto" ? "aprovada" : "pronta";
   const base = `/api/pecas/${peca.id}/video`;
-  await db.peca.update({
-    where: { id: peca.id },
+  await db.peca.updateMany({
+    where: condicaoTarefa(peca.id, tarefa),
     data: {
-      status,
-      conteudo: { ...(atual.conteudo as Conteudo), render: { status: "pronto", etapa: "Pronto", progresso: 1, video: `${base}?v=${versao}`, capa: `${base}/capa?v=${versao}`, duracao: +plano.duracao.toFixed(1), avisos, montadoEm: new Date().toISOString() } },
+      status, tarefa: null, anterior: Prisma.DbNull,
+      conteudo: { ...(atual.conteudo as Conteudo), render: { status: "pronto", etapa: "Pronto", progresso: 1, video: `${base}?v=${versao}&t=${Date.now()}`, capa: `${base}/capa?v=${versao}&t=${Date.now()}`, duracao: +plano.duracao.toFixed(1), avisos, montadoEm: new Date().toISOString() } },
     },
   });
   await atualizarStatusProducao(p.id);
@@ -173,12 +197,13 @@ const worker = new Worker<TarefaVideo>("video", async (job) => montar(job.data),
   connection: conexao, concurrency: Number(process.env.RENDER_CONCORRENCIA ?? 1), lockDuration: 120_000,
 });
 worker.on("failed", async (job, err) => {
+  if (err instanceof Interrompida || err.name === "Interrompida") { console.log("vídeo interrompido", job?.data); return; }
   console.error("vídeo falhou", job?.data, err.message);
   if (!job) return;
-  const peca = await db.peca.findUnique({ where: { id: job.data.pecaId } });
+  const peca = await db.peca.findFirst({ where: condicaoTarefa(job.data.pecaId, job.data.tarefa) });
   if (!peca || peca.versao !== job.data.versao) return;
   const c = peca.conteudo as Conteudo | null;
-  await db.peca.update({ where: { id: peca.id }, data: { status: "erro", erro: err.message, conteudo: c ? { ...c, render: { ...c.render, status: "erro", etapa: "Erro", erro: err.message } } : undefined } });
+  await db.peca.updateMany({ where: condicaoTarefa(peca.id, job.data.tarefa), data: { status: "erro", erro: err.message, tarefa: null, conteudo: c ? { ...c, render: { ...c.render, status: "erro", etapa: "Erro", erro: err.message } } : undefined } });
   await atualizarStatusProducao(peca.producaoId);
 });
 console.log("Worker de vídeo no ar");

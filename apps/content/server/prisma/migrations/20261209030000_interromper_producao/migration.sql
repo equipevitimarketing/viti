@@ -1,0 +1,2 @@
+ALTER TABLE `Peca` ADD COLUMN `tarefa` VARCHAR(191) NULL,
+    ADD COLUMN `anterior` JSON NULL;

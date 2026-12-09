@@ -12,6 +12,7 @@ import { confirmar } from '../components/Confirmar'
 import { ListaLonga, TextoLongo } from '../components/TextoLongo'
 import Reagendar, { motivoSemReagendar } from '../components/Reagendar'
 import { useIntegracoes } from '../lib/integracoes'
+import BotaoInterromper from '../components/Interromper'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
 
@@ -159,6 +160,7 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
           <span className={`chip ${peca.status}`}>{NOME_STATUS[peca.status] ?? peca.status}</span>
           {peca.versao > 1 && <span className="versao">versão {peca.versao}</span>}
         </div>
+        {andamento && <BotaoInterromper peca={peca} aoMudar={aoMudar} />}
         {!andamento && peca.conteudo && (
           <div className="acoes">
             {(peca.status !== 'aprovada' || podeAprovar) &&
@@ -200,7 +202,7 @@ function CartaoPeca({ peca, titulo, aoMudar, children, compacto, podeAprovar }: 
               ? <button className="btn primario pequeno" disabled={ocupado || pedido.trim().length < 3} onClick={() => acao(`/api/pecas/${peca.id}/ajuste`, { pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Ajustar ${alvo}` : 'Gerar nova versão'}</button>
               : <button className="btn primario pequeno" disabled={ocupado} onClick={async () => (await confirmar(parcial
                 ? { eyebrow: titulo, titulo: `Refazer ${alvo} do zero?`, topicos: [`${alvo.charAt(0).toUpperCase() + alvo.slice(1)} é recriado do zero.`, 'Os outros slides continuam exatamente iguais.'], botao: `Refazer ${alvo}`, tom: 'perigo' }
-                : { eyebrow: titulo, titulo: 'Refazer a peça do zero?', topicos: ['A versão atual é descartada e uma nova é criada.', <><strong>A versão atual não poderá ser recuperada.</strong></>], botao: 'Refazer do zero', tom: 'perigo' })) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Refazer ${alvo}` : 'Refazer do zero'}</button>}
+                : { eyebrow: titulo, titulo: 'Refazer a peça do zero?', topicos: ['A versão atual é descartada e uma nova é criada.', <>Enquanto a nova é criada, dá para <strong>interromper e voltar para esta versão</strong>. Depois que a nova ficar pronta, esta não volta mais.</>], botao: 'Refazer do zero', tom: 'perigo' })) && acao(`/api/pecas/${peca.id}/refazer`, { comandos: pedido, slides: parcial ? escolhidos : undefined })}>{parcial ? `Refazer ${alvo}` : 'Refazer do zero'}</button>}
             <button className="btn pequeno" onClick={() => setPainel(null)}>Cancelar</button>
           </div>
         </div>
