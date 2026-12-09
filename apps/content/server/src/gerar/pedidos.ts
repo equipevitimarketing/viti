@@ -106,11 +106,12 @@ const ELEMENTOS = `ILUSTRAÇÕES (biblioteca Motion Fino, linhas finas nas cores
 Com ilustração, o texto do slide fica ainda mais curto (1 frase) e a lista de itens não aparece em tópicos.`;
 
 // Quem aparece na capa: o Claude escolhe pelo contexto e a plataforma busca a foto (lib/bancoImagens).
-const CAPA_PESSOA = `- CAPA COM PESSOA, OBRIGATÓRIO. Escolha em "capa" quem aparece no slide 1, pelo assunto desta produção:
-  - foto_do_cliente: o conteúdo é a voz, a opinião ou a experiência da marca e a lista de fotos tem o dono ou alguém da equipe que combina. É a escolha PREFERIDA quando existe foto adequada. Ponha o id no campo foto do slide 1.
-  - pessoa_publica: SÓ quando o assunto é diretamente essa pessoa (notícia sobre ela, declaração pública, livro ou ideia dela). Nome completo em pessoaPublica. O carrossel informa sobre ela; nunca sugira que ela indica, usa, patrocina ou recomenda o cliente, e não invente fala dela (só frase pública e verificável, citada como tal).
-  - banco_de_imagens: nos demais casos. A pessoa deve parecer o público ou o personagem da história (ex. o advogado, o dono da loja, a paciente), no clima do tema.
-  - sem_pessoa: só se nada acima fizer sentido.
+const CAPA_PESSOA = `- CAPA COM PESSOA DO CONTEXTO, OBRIGATÓRIO. Escolha em "capa" quem aparece no slide 1, nesta ordem de prioridade:
+  1. pessoa_publica: SEMPRE que o assunto tiver um protagonista com rosto conhecido. Se o assunto é uma empresa, produto ou plataforma, use o fundador ou o CEO dela (ex. Meta, Instagram, WhatsApp: Mark Zuckerberg; X, Tesla, SpaceX: Elon Musk; Oracle: Larry Ellison; Google: Larry Page, ou Sundar Pichai quando for uma decisão atual do CEO; Nvidia: Jensen Huang; Apple: Tim Cook; OpenAI: Sam Altman). Se é uma lei, decisão ou órgão, a autoridade à frente dele. Se é um livro ou uma ideia, o autor. Escreva em pessoaPublica o NOME COMPLETO DA PESSOA, nunca o da empresa, e confira que é a pessoa certa para aquela empresa.
+     O carrossel informa sobre a pessoa ou a empresa dela; nunca sugira que ela indica, usa, patrocina ou recomenda o cliente, e não invente fala dela (só frase pública e verificável, citada como tal).
+  2. foto_do_cliente: quando o assunto não tem protagonista conhecido e o conteúdo é a voz, a opinião ou a experiência da marca, com foto adequada do dono ou da equipe na lista. Ponha o id no campo foto do slide 1.
+  3. banco_de_imagens: nos demais casos. A pessoa deve parecer o público ou o personagem da história (ex. o advogado, o dono da loja, a paciente), no clima do tema.
+  4. sem_pessoa: só se nada acima fizer sentido.
   Com pessoa_publica ou banco_de_imagens, o slide 1 fica com foto "nenhuma": a plataforma busca a imagem. Preencha sempre "busca" (em inglês) com a pessoa e a cena ideais, para servir de reserva.`;
 const semPublicas = (c: Cliente) => (c.linhaEditorial?.carrossel?.pessoasPublicas === false ? "\n- Neste cliente, pessoas públicas não entram na capa: não use a origem pessoa_publica." : "");
 // Formatos em que a capa tem uma pessoa.
