@@ -55,6 +55,8 @@ const Linha = z.object({
     arroba: z.string().trim().max(60).default(""),
     verificado: z.boolean().default(false),
     fotoPerfil: z.string().trim().max(60).default(""),
+    // Capa automática: pode usar pessoa pública quando o conteúdo é sobre ela.
+    pessoasPublicas: z.boolean().default(true),
   }),
   // Formato do Reels: automático (reveza; opinião usa o clone) ou fixo.
   reels: z.object({

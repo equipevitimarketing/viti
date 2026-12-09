@@ -6,6 +6,8 @@ export type DadosSlide = {
   eyebrow: string; titulo: string; texto: string; itens: string[]; numero: string; foto: string
   destaque?: string; alinhamento?: 'topo' | 'centro' | 'base'; tamanhoTitulo?: 'padrao' | 'grande'; fundo?: 'escuro' | 'vinho' | 'claro'
   realce?: string; prova?: string; elemento?: ElementoSlide
+  // Crédito da foto da capa quando a licença exige (ex. pessoa pública com foto do Wikimedia Commons).
+  credito?: string
 }
 export type ModeloCarrossel = 'editorial' | 'tweet' | 'escuro'
 export type PerfilSlide = { modelo?: string; nome: string; arroba: string; verificado: boolean; foto: string | null }
@@ -103,6 +105,7 @@ function SlideTweet({ s, i, total, largura, marca }: Props) {
       <div className={`sv tw${capa ? ' tw-capa' : s.fundo === 'escuro' || s.fundo === 'vinho' ? ' tw-escuro' : ''}`} style={estilo(escala, marca)}>
         {capa ? <>
           {foto ? <div className="tw-foto" style={{ backgroundImage: `url(${foto})` }} /> : <div className="tw-foto vazia" />}
+          {foto && s.credito && <span className="sv-credito">{s.credito}</span>}
           <div className="tw-in">
             <Cabecalho p={p} />
             <div className="tw-base">
@@ -141,6 +144,7 @@ function SlideEscuro({ s, i, total, largura, marca }: Props) {
       <div className={`sv ec${capa ? ' ec-capa' : s.fundo === 'claro' ? ' ec-claro' : ''}`} style={estilo(escala, marca)}>
         {capa ? <>
           {foto ? <div className="ec-foto" style={{ backgroundImage: `url(${foto})` }} /> : <div className="ec-foto vazia" />}
+          {foto && s.credito && <span className="sv-credito">{s.credito}</span>}
           <div className="ec-in">
             <div className="ec-topo"><img src={logo} alt="" /><span>{s.eyebrow}</span></div>
             <div className="ec-base">

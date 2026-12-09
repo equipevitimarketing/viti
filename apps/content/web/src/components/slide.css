@@ -165,3 +165,6 @@
 .sv .in, .tw-in, .ec-in { z-index: 1; }
 .ec-claro .el-svg .no { fill: var(--claro, #fff); }
 .f-escuro .el-svg .no, .f-vinho .el-svg .no { fill: transparent; }
+/* Crédito da foto da capa (licença CC BY / CC BY-SA): discreto, na lateral direita, sem disputar com o título. */
+.sv-credito { position: absolute; right: 18px; top: 50%; z-index: 2; transform: translateY(-50%) rotate(180deg); writing-mode: vertical-rl;
+  font-size: 17px; letter-spacing: .02em; color: rgba(255,255,255,.72); max-height: 1100px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
