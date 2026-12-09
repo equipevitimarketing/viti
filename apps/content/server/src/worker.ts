@@ -5,12 +5,13 @@ import { coreDb } from "@viti/core";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { conexao, filaGeracao, type TarefaGeracao } from "./lib/fila.js";
 import { gerarEstruturado, modoDemo } from "./gerar/claude.js";
-import { Artigo, Carrossel, Estrategia, GuiaMarca, Legenda, RoteiroVideo } from "./gerar/esquemas.js";
-import { FORMATOS_CARROSSEL, PEDIDO_GUIA, modeloCarrossel, modeloFixo, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao, type ModeloCarrossel } from "./gerar/pedidos.js";
+import { Artigo, Carrossel, CarrosselComCapa, Estrategia, GuiaMarca, Legenda, RoteiroVideo } from "./gerar/esquemas.js";
+import { FORMATOS_CARROSSEL, PEDIDO_GUIA, capaComPessoa, fotosDoCliente, modeloCarrossel, modeloFixo, pedidoEstrategia, pedidoPeca, pedidoVideo, type Ajuste, type Cliente, type FonteOpiniao, type ModeloCarrossel } from "./gerar/pedidos.js";
 import { filaVideo } from "./lib/fila.js";
 import { lerFonte } from "./video/lerFonte.js";
 import { IMAGENS } from "./lib/marca.js";
-import { anexosParaGeracao, blocosDosMateriais, marcaParaGeracao } from "./lib/marca.js";
+import { anexosParaGeracao, blocosDosMateriais, marcaParaGeracao, pastaProducao } from "./lib/marca.js";
+import { baixarFoto, chaveCapa, encontrarFotoCapa, planoCapa, type PedidoCapa } from "./lib/bancoImagens.js";
 import { modeloPara } from "./lib/modelos.js";
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -99,7 +100,8 @@ async function rodarPeca(pecaId: string) {
       comFotos.linhaEditorial = { ...(comFotos.linhaEditorial ?? {}), carrossel: { ...(comFotos.linhaEditorial?.carrossel ?? {}), modelo } };
     }
     const pedido = pedidoPeca(peca.tipo, peca.rede, comFotos, p, estrategia, peca.conteudo, ajustes, peca.refazer);
-    const esquema = peca.tipo === "artigo" ? Artigo : peca.tipo === "carrossel" ? Carrossel : Legenda;
+    const comCapa = peca.tipo === "carrossel" && capaComPessoa(modeloCarrossel(comFotos));
+    const esquema = peca.tipo === "artigo" ? Artigo : peca.tipo === "carrossel" ? (comCapa ? CarrosselComCapa : Carrossel) : Legenda;
     conteudo = await gerarEstruturado(esquema, comAnexos(anexos.blocos, pedido), await modeloPara(p.empresaId, "texto"));
     // O carrossel guarda o modelo com que foi feito, para o painel desenhar igual mesmo se o padrão do cliente mudar.
     if (peca.tipo === "carrossel") conteudo = { ...(conteudo as object), modelo: modeloCarrossel(comFotos) };
@@ -109,6 +111,10 @@ async function rodarPeca(pecaId: string) {
     if (peca.tipo === "carrossel" && escolhidos?.length && antes?.length) {
       const novos = (conteudo as Carrossel).slides;
       conteudo = { ...(conteudo as object), slides: antes.map((s, i) => (escolhidos.includes(i + 1) && novos[i] ? novos[i] : s)) };
+    }
+    // Pessoa da capa: busca a foto escolhida pelo contexto (só quando a capa foi gerada agora).
+    if (comCapa && (!escolhidos?.length || escolhidos.includes(1))) {
+      conteudo = await resolverCapa(peca, conteudo as Carrossel & { capa?: PedidoCapa }, fotosDoCliente(comFotos).map((f) => f.id), comFotos.linhaEditorial?.carrossel?.pessoasPublicas !== false);
     }
   }
 
@@ -122,6 +128,54 @@ async function rodarPeca(pecaId: string) {
     if (video) await filaGeracao.add("peca", { etapa: "peca", pecaId: video.id }, { jobId: `video-roteiro-${video.id}`, removeOnComplete: true, removeOnFail: true });
   }
   console.log(`peça ${peca.id} (${peca.tipo}${peca.rede ? `/${peca.rede}` : ""}) v${peca.versao}${peca.refazer ? " refeita" : ""} pronta`);
+}
+
+// Capa com pessoa: foto do cliente quando foi a escolha; senão pessoa pública (licença livre, com crédito) ou banco de imagens.
+// A foto baixada vira anexo da peça (papel "banco"), servido como as outras fotos. Falha aqui nunca derruba a peça.
+type SlideCapa = Carrossel["slides"][number] & { credito?: string };
+async function resolverCapa(peca: { id: string; producaoId: string; refazer: boolean }, c: Carrossel & { capa?: PedidoCapa }, validas: string[], pessoasPublicas: boolean) {
+  const slides = c.slides.map((s) => ({ ...s })) as SlideCapa[];
+  const s1 = slides[0];
+  if (!s1) return c;
+  delete s1.credito;
+  const plano = planoCapa(c.capa, s1.foto, validas);
+  const reserva = () => { s1.foto = validas[0] ?? "nenhuma"; };
+  try {
+    if (plano === "reserva") reserva();
+    if (plano === "nada" && !validas.includes(s1.foto)) s1.foto = "nenhuma";
+    if (plano === "buscar" && c.capa) {
+      const capa = c.capa.origem === "foto_do_cliente" ? { ...c.capa, origem: "banco_de_imagens" as const } : c.capa;
+      const chave = chaveCapa(capa);
+      const usadas = (await db.anexoProducao.findMany({ where: { pecaId: peca.id, papel: "banco" }, orderBy: { criadoEm: "asc" } }))
+        .filter((a) => { try { return JSON.parse(a.texto ?? "{}").chave === chave; } catch { return false; } });
+      // Refazer traz outra pessoa; ajuste mantém a que já estava.
+      const ultima = usadas[usadas.length - 1];
+      if (ultima && !peca.refazer) {
+        s1.foto = `a-${ultima.id}`;
+        const credito = JSON.parse(ultima.texto ?? "{}").credito;
+        if (credito) s1.credito = credito;
+      } else {
+        const foto = await encontrarFotoCapa(capa, { pessoasPublicas, pular: usadas.length });
+        if (foto) {
+          const arq = await baixarFoto(foto.url, pastaProducao(peca.producaoId));
+          const a = await db.anexoProducao.create({ data: {
+            producaoId: peca.producaoId, pecaId: peca.id, papel: "banco", ...arq,
+            nome: `Capa · ${foto.fonte === "wikimedia" ? "Wikimedia Commons" : "Pexels"} · ${foto.autor}`.slice(0, 190),
+            texto: JSON.stringify({ chave, ...foto }),
+          } });
+          s1.foto = `a-${a.id}`;
+          if (foto.credito) s1.credito = foto.credito;
+        } else {
+          console.warn(`peça ${peca.id}: nenhuma foto encontrada para a capa (${chave}); usando reserva`);
+          reserva();
+        }
+      }
+    }
+  } catch (e) {
+    console.warn(`peça ${peca.id}: falha ao buscar a foto da capa: ${(e as Error).message}`);
+    reserva();
+  }
+  return { ...c, slides };
 }
 
 // Vídeo de opinião (clone) ou narrado: o Claude escreve a fala e o plano de cenas; a montagem vai para a fila de vídeo.

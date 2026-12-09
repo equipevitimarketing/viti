@@ -42,6 +42,16 @@ export const Carrossel = z.object({
 });
 export type Carrossel = z.infer<typeof Carrossel>;
 
+// Quem aparece na capa: a plataforma busca a foto depois, conforme a escolha.
+export const CapaPessoa = z.object({
+  origem: z.enum(["foto_do_cliente", "pessoa_publica", "banco_de_imagens", "sem_pessoa"]).describe("De onde vem a pessoa da capa"),
+  pessoaPublica: z.string().describe("Nome completo da pessoa pública quando origem = pessoa_publica; vazio nos outros casos"),
+  busca: z.string().describe("3 a 6 palavras em inglês que descrevem a pessoa e a cena para o banco de imagens (ex. 'female lawyer office portrait'); sem nome de pessoa real nem marca. Preencha também com pessoa_publica, como reserva"),
+});
+export type CapaPessoa = z.infer<typeof CapaPessoa>;
+// O que a geração devolve nos formatos com pessoa na capa (tweet e escuro).
+export const CarrosselComCapa = Carrossel.extend({ capa: CapaPessoa });
+
 export const Legenda = z.object({
   titulo: z.string().describe("Só para YouTube; vazio nas outras redes"),
   texto: z.string(),

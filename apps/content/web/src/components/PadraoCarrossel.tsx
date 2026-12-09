@@ -3,11 +3,11 @@ import { api } from '../api'
 import type { Empresa } from '../pages/Clientes'
 import { Slide, type DadosSlide, type ModeloCarrossel } from './Slide'
 
-type Cfg = { modelo: ModeloCarrossel | 'automatico'; nome: string; arroba: string; verificado: boolean; fotoPerfil: string }
+type Cfg = { modelo: ModeloCarrossel | 'automatico'; nome: string; arroba: string; verificado: boolean; fotoPerfil: string; pessoasPublicas: boolean }
 type Foto = { id: string; papel: string; nome: string; arquivo: string | null }
 
 export const FORMATOS: { id: ModeloCarrossel; nome: string; dica: string }[] = [
-  { id: 'tweet', nome: 'Estilo tweet', dica: 'Capa com o rosto do dono. Miolo com cabeçalho do perfil, título com destaque, prova e cartão de imagem.' },
+  { id: 'tweet', nome: 'Estilo tweet', dica: 'Capa com o dono ou a pessoa que combina com o assunto. Miolo com cabeçalho do perfil, título com destaque, prova e cartão de imagem.' },
   { id: 'escuro', nome: 'Escuro com foto', dica: 'Capa com pessoa e título em caixa alta. Miolo com item numerado, prova e foto emoldurada.' },
   { id: 'editorial', nome: 'Editorial', dica: 'Linhas finas, blocos de destaque e números grandes, com as cores da sua marca.' },
 ]
@@ -23,7 +23,7 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
   const [marca, setMarca] = useState<{ cor: string | null; logo: string | null; claro?: string | null; escuro?: string | null }>({ cor: null, logo: null })
   useEffect(() => { api(`/api/marca/${e.id}/visual`).then(setMarca).catch(() => {}) }, [e.id])
   const inicial = (e.linhaEditorial as any)?.carrossel as Partial<Cfg> | undefined
-  const [c, setC] = useState<Cfg>({ modelo: inicial?.modelo ?? 'automatico', nome: inicial?.nome ?? e.nome, arroba: inicial?.arroba ?? '', verificado: inicial?.verificado ?? false, fotoPerfil: inicial?.fotoPerfil ?? '' })
+  const [c, setC] = useState<Cfg>({ modelo: inicial?.modelo ?? 'automatico', nome: inicial?.nome ?? e.nome, arroba: inicial?.arroba ?? '', verificado: inicial?.verificado ?? false, fotoPerfil: inicial?.fotoPerfil ?? '', pessoasPublicas: inicial?.pessoasPublicas ?? true })
   const [fotos, setFotos] = useState<Foto[]>([])
   const [msg, setMsg] = useState('')
   const [salvo, setSalvo] = useState(true)
@@ -65,7 +65,14 @@ export default function PadraoCarrossel({ e, aoSalvar }: { e: Empresa; aoSalvar:
           <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={c.verificado} onChange={(x) => mudar({ verificado: x.target.checked })} /> Mostrar selo de verificado</label>
         </div>
       )}
-      {!temFotoPessoa && <div className="erro-msg" style={{ fontSize: 13 }}>A capa precisa de uma pessoa. Envie fotos do dono em "Fotos para os slides", logo abaixo, para usar na capa.</div>}
+      {(c.modelo === 'tweet' || c.modelo === 'escuro' || c.modelo === 'automatico') && (
+        <div className="capa-auto">
+          <strong>Pessoa da capa: automática</strong>
+          <span>A cada produção, a VitiCONTENT escolhe quem aparece na capa pelo assunto: {temFotoPessoa ? 'as fotos do dono e da equipe quando o conteúdo é a voz da marca' : 'as fotos do dono e da equipe, quando você enviar em "Fotos para os slides"'}, uma pessoa pública quando o post é sobre ela, ou uma foto de banco de imagens com licença para uso comercial que combine com o tema.</span>
+          <label className="check"><input type="checkbox" checked={c.pessoasPublicas} onChange={(x) => mudar({ pessoasPublicas: x.target.checked })} /> Usar pessoas públicas quando o conteúdo for sobre elas (notícia, fala pública, livro)</label>
+          <small>Pessoa pública só entra com foto de licença livre, com o crédito do autor na capa e sem sugerir que ela indica a sua marca.</small>
+        </div>
+      )}
       <div className="acoes"><button type="button" className="btn primario" disabled={salvo} onClick={salvar}>{salvo ? 'Formato salvo' : 'Salvar formato'}</button>{msg && <span className="rotulo">{msg}</span>}</div>
     </div>
   )

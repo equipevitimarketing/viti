@@ -464,6 +464,10 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .modelo-op:hover { border-color: var(--linha-forte); transform: translateY(-1px); }
 .modelo-op.on { border-color: var(--vermelho); box-shadow: inset 0 0 0 1px var(--vermelho); color: var(--texto); }
 .modelo-op strong { color: var(--texto); font-size: 15px; }
+.capa-auto { display: grid; gap: 6px; padding: 14px; border: 1px dashed var(--linha-forte); border-radius: 14px; background: var(--fundo-2); color: var(--texto-2); font-size: 13.5px; }
+.capa-auto strong { color: var(--texto); font-size: 14.5px; }
+.capa-auto small { color: var(--texto-3, var(--texto-2)); font-size: 12px; opacity: .85; }
+.capa-auto .check { font-size: 13.5px; }
 .modelo-op span { font-size: 12.5px; line-height: 1.45; }
 .modelo-prev { display: flex; gap: 6px; margin-bottom: 6px; width: 100%; min-width: 0; overflow: hidden; }
 .grade-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
