@@ -64,6 +64,30 @@ export async function renovarInstagram(token: string) {
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Espera o contêiner ficar FINISHED. Passado o limite, para com uma mensagem clara (antes publicava mesmo assim e a Meta recusava).
+async function esperarPronto(id: string, token: string, via: Via, limiteMs: number, oque: string) {
+  const fim = Date.now() + limiteMs;
+  for (let pausa = 2000; ; pausa = Math.min(pausa + 1000, 8000)) {
+    const s = await graph<{ status_code: string; status?: string }>(id, { fields: "status_code,status", access_token: token }, "GET", via);
+    if (s.status_code === "FINISHED") return;
+    if (s.status_code === "ERROR" || s.status_code === "EXPIRED") throw new Error(`Instagram recusou ${oque}: ${s.status ?? s.status_code}`);
+    if (Date.now() > fim) throw new Error(`O Instagram ainda está processando ${oque}. Tente publicar de novo em alguns minutos.`);
+    await espera(pausa);
+  }
+}
+
+// "Mídia não está pronta" (9007 / 2207027) mesmo com o contêiner FINISHED: espera e tenta de novo algumas vezes.
+async function publicarQuandoPronto(igId: string, criacaoId: string, token: string, via: Via) {
+  for (let i = 0; ; i++) {
+    try {
+      return await graph<{ id: string }>(`${igId}/media_publish`, { creation_id: criacaoId, access_token: token }, "POST", via);
+    } catch (e) {
+      if (i >= 5 || !/c[oó]digo 9007|2207027/.test((e as Error).message)) throw e;
+      await espera(5000 * (i + 1));
+    }
+  }
+}
+
 // Instagram: um contêiner por imagem, o contêiner do carrossel e a publicação. Imagens em JPEG com URL pública.
 export async function publicarInstagram(igId: string, token: string, imagens: string[], legenda: string, via: Via = "facebook") {
   if (imagens.length < 2 || imagens.length > 10) throw new Error("O carrossel do Instagram precisa ter de 2 a 10 imagens.");
@@ -74,13 +98,8 @@ export async function publicarInstagram(igId: string, token: string, imagens: st
   }
   const carrossel = await graph<{ id: string }>(`${igId}/media`, { media_type: "CAROUSEL", children: filhos.join(","), caption: legenda, access_token: token }, "POST", via);
   // O Instagram baixa as imagens antes de liberar a publicação.
-  for (let i = 0; i < 30; i++) {
-    const s = await graph<{ status_code: string; status?: string }>(carrossel.id, { fields: "status_code,status", access_token: token }, "GET", via);
-    if (s.status_code === "FINISHED") break;
-    if (s.status_code === "ERROR" || s.status_code === "EXPIRED") throw new Error(`Instagram recusou as imagens: ${s.status ?? s.status_code}`);
-    await espera(2000);
-  }
-  const pub = await graph<{ id: string }>(`${igId}/media_publish`, { creation_id: carrossel.id, access_token: token }, "POST", via);
+  await esperarPronto(carrossel.id, token, via, 3 * 60_000, "as imagens");
+  const pub = await publicarQuandoPronto(igId, carrossel.id, token, via);
   const info = await graph<{ permalink?: string }>(pub.id, { fields: "permalink", access_token: token }, "GET", via).catch(() => ({ permalink: undefined }));
   return { id: pub.id, link: info.permalink ?? null };
 }
@@ -141,7 +160,7 @@ export async function publicarReelInstagram(igId: string, token: string, videoUr
     if (i > 100) throw new Error("O Instagram demorou mais de 8 minutos para processar o vídeo. Tente publicar de novo.");
     await espera(5000);
   }
-  const pub = await graph<{ id: string }>(`${igId}/media_publish`, { creation_id: c.id, access_token: token }, "POST", via);
+  const pub = await publicarQuandoPronto(igId, c.id, token, via);
   const info = await graph<{ permalink?: string }>(pub.id, { fields: "permalink", access_token: token }, "GET", via).catch(() => ({ permalink: undefined }));
   return { id: pub.id, link: info.permalink ?? null, rotulo };
 }

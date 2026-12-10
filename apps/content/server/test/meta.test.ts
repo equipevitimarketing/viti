@@ -73,3 +73,17 @@ test("signed_request: aceita só com a assinatura do segredo do app", () => {
   assert.equal(lerSignedRequest("lixo", "SEGREDO"), null);
   assert.equal(lerSignedRequest(`${sig}.${carga}`, ""), null);
 });
+
+test("carrossel: 'mídia não está pronta' na publicação espera e tenta de novo", async () => {
+  let recusas = 1;
+  const anterior = globalThis.fetch;
+  globalThis.fetch = (async (entrada: string | URL, init?: RequestInit) => {
+    const url = new URL(String(entrada));
+    if (url.pathname.endsWith("/1784/media_publish") && recusas-- > 0)
+      return json({ error: { message: "A mídia não está pronta para ser publicada.", code: 9007, error_subcode: 2207027 } }, 400);
+    return anterior(entrada, init);
+  }) as typeof fetch;
+  const r = await publicarInstagram("1784", "LONGO", ["https://a/1.jpg", "https://a/2.jpg"], "Legenda", "instagram");
+  assert.equal(r.id, "post1");
+  assert.equal(recusas, -1);
+});
