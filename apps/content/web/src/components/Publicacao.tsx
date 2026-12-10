@@ -11,15 +11,19 @@ type Dados = {
   redes: { rede: 'instagram' | 'facebook' | 'linkedin'; ativa: boolean; conectada: boolean; conta: string | null; foto: string | null }[]
   site?: { configurado: boolean; dominio: string | null; autores?: { id: string; nome: string; padrao: boolean }[]
     chamadas?: { id: string; nome: string; titulo: string; texto: string; padrao: boolean }[]; opcoes?: OpcoesSite }
-  publicacoes: { id: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string; etapas?: Etapa[] | null }[]
+  publicacoes: { id: string; pecaId: string; rede: string; status: string; link: string | null; erro: string | null; criadoEm: string; etapas?: Etapa[] | null }[]
 }
 type OpcoesSite = { autorId?: string | null; chamadaId?: string | null; semChamada?: boolean; tituloChamada?: string | null; textoChamada?: string | null }
 type Etapa = { nome: string; ok: boolean | null; detalhe?: string }
 const NOME: Record<string, string> = { ...NOME_REDE, facebook: 'Facebook', site: 'Site' }
 
-// Publica o carrossel aprovado no Instagram e na Página do Facebook do cliente, sempre com confirmação.
-export default function Publicacao({ producao, carrossel, artigo, legenda, legendaLinkedin, aprovadas, total, aoMudar, comConfig = false }: {
-  producao: Producao; carrossel?: Peca; artigo?: Peca; legenda?: Peca; legendaLinkedin?: Peca; aprovadas: number; total: number; aoMudar: () => void
+type Formato = 'carrossel' | 'post' | 'reels'
+const FORMATOS_PUB: { id: Formato; nome: string }[] = [{ id: 'carrossel', nome: 'carrossel' }, { id: 'post', nome: 'post' }, { id: 'reels', nome: 'reels' }]
+
+// Publica as peças aprovadas no site e em cada rede conectada, sempre com confirmação.
+// Cada rede tem três botões (carrossel, post, reels); cada um só libera quando a produção tem aquela peça.
+export default function Publicacao({ producao, carrossel, video, artigo, legenda, legendaLinkedin, aprovadas, total, aoMudar, comConfig = false }: {
+  producao: Producao; carrossel?: Peca; video?: Peca; artigo?: Peca; legenda?: Peca; legendaLinkedin?: Peca; aprovadas: number; total: number; aoMudar: () => void
   comConfig?: boolean
 }) {
   const [d, setD] = useState<Dados | null>(null)
@@ -43,6 +47,28 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
   const prontoParaPublicar = pronto('instagram')
   const textoDe = (rede: string) => { const l = legendaDe(rede); return l?.conteudo ? [l.conteudo.texto, (l.conteudo.hashtags ?? []).map((h: string) => `#${h}`).join(' ')].filter(Boolean).join('\n\n') : '' }
 
+  const videoPronto = !!video && (video.conteudo as { render?: { status?: string; video?: string } } | null)?.render?.status === 'pronto'
+  const legendaOk = !legenda || okPeca(legenda)
+
+  // Reels: o vídeo aprovado sai como Reels no Instagram ou como vídeo na Página do Facebook.
+  const publicarReels = async (r: Dados['redes'][number]) => {
+    if (!video || (r.rede !== 'instagram' && r.rede !== 'facebook')) return
+    const t = textoDe('instagram')
+    if (!(await confirmar({
+      eyebrow: 'Publicação', titulo: r.rede === 'instagram' ? 'Publicar o Reels no Instagram?' : 'Publicar o vídeo no Facebook?', botao: 'Publicar agora',
+      destaque: { rotulo: 'Conta', valor: r.conta ?? NOME[r.rede] },
+      topicos: [r.rede === 'instagram' ? 'O vídeo sai como Reels no perfil conectado, com a legenda aprovada.' : 'O vídeo sai na Página conectada, com a legenda aprovada.', <><strong>Fica público na hora.</strong> Depois de publicado, só dá para apagar direto na rede.</>],
+      previa: t ? { rotulo: 'Legenda', texto: t } : { rotulo: 'Legenda', texto: 'Sem legenda.' },
+    }))) return
+    setMsg('')
+    try {
+      setOcupado(`${r.rede}:reels:Publicando no ${NOME[r.rede]}…`)
+      const x = await api<{ link?: string; aviso?: string }>(`/api/pecas/${video.id}/publicar-video`, { metodo: 'POST', corpo: { rede: r.rede } })
+      setMsg(`Publicado no ${NOME[r.rede]}.${x?.aviso ? ` ${x.aviso}` : ''}`)
+      aoMudar()
+    } catch (x: any) { setMsg(x.message) } finally { setOcupado(''); carregar() }
+  }
+
   const publicar = async (r: Dados['redes'][number]) => {
     if (!carrossel?.conteudo) return
     const t = textoDe(r.rede)
@@ -57,9 +83,9 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
     }))) return
     setMsg('')
     try {
-      setOcupado(`${r.rede}:Preparando as imagens…`)
+      setOcupado(`${r.rede}:carrossel:Preparando as imagens…`)
       const jpgs = await slidesEmJpeg(carrossel.conteudo.slides, producao.marca, carrossel.conteudo.modelo)
-      setOcupado(`${r.rede}:Publicando no ${NOME[r.rede]}…`)
+      setOcupado(`${r.rede}:carrossel:Publicando no ${NOME[r.rede]}…`)
       const fd = new FormData()
       fd.append('rede', r.rede)
       jpgs.forEach((b, i) => fd.append('slides', b, `${i + 1}.jpg`))
@@ -112,13 +138,15 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
     } catch (x: any) { setMsg(x.message) } finally { setOcupado(''); carregar() }
   }
 
-  const feita = (rede: string) => d?.publicacoes.find((x) => x.rede === rede && x.status === 'publicada')
+  const feita = (rede: string, pecaId?: string) => d?.publicacoes.find((x) => x.rede === rede && x.status === 'publicada' && (!pecaId || x.pecaId === pecaId))
+  const pecaDo = (f: Formato) => (f === 'carrossel' ? carrossel : f === 'reels' ? video : undefined)
   // Só aparecem as plataformas que a empresa já conectou (ou onde já houve publicação). O resto vira um convite discreto.
-  const visiveis = d?.redes.filter((r) => (r.conectada && !!carrossel) || !!feita(r.rede)) ?? []
+  const temPeca = !!carrossel || !!video
+  const visiveis = d?.redes.filter((r) => (r.conectada && temPeca) || d.publicacoes.some((x) => x.rede === r.rede && x.status === 'publicada' && x.pecaId !== artigo?.id)) ?? []
   const mostraSite = !!artigo && (!!d?.site?.configurado || !!d?.publicacoes.some((x) => x.rede === 'site' && x.status === 'publicada'))
   const faltam = [
     ...(artigo && d && !mostraSite ? ['site'] : []),
-    ...(carrossel && d ? d.redes.filter((r) => !r.conectada && !feita(r.rede) && (r.ativa || (producao.formatos[r.rede]?.length ?? 0) > 0 || (r.rede === 'facebook' && (producao.formatos.instagram?.length ?? 0) > 0))).map((r) => r.rede) : []),
+    ...(temPeca && d ? d.redes.filter((r) => !r.conectada && !feita(r.rede) && (r.ativa || (producao.formatos[r.rede]?.length ?? 0) > 0 || (r.rede === 'facebook' && (producao.formatos.instagram?.length ?? 0) > 0))).map((r) => r.rede) : []),
   ]
   const nomes = faltam.map((x) => (x === 'site' ? 'o site' : NOME[x]))
   const textoConvite = `Conecte ${nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes[0]} para publicar ${faltam.length === 1 && faltam[0] === 'site' ? 'o artigo' : 'esta produção'} direto daqui.`
@@ -179,23 +207,51 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
           )
         })()}
         {d && visiveis.map((r) => {
-          const ja = feita(r.rede)
           const esta = ocupado.startsWith(`${r.rede}:`)
-          const motivo = !r.conectada ? 'Conecte em Configurações, passo 2' : !pronto(r.rede) ? 'Aprove o carrossel e a legenda' : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
+          // Situação de cada botão: publicado (vira link), liberado, ou travado com o motivo (no título do botão).
+          const botoes = FORMATOS_PUB.map((f) => {
+            const peca = pecaDo(f.id)
+            const ja = peca ? feita(r.rede, peca.id) : undefined
+            const motivo = !peca ? `Esta produção não tem ${f.id === 'reels' ? 'vídeo' : f.nome}`
+              : f.id === 'reels' && r.rede === 'linkedin' ? 'Vídeo no LinkedIn ainda não sai por aqui'
+              : !r.conectada ? 'Conecte em Configurações, passo 2'
+              : f.id === 'carrossel' && !pronto(r.rede) ? 'Aprove o carrossel e a legenda'
+              : f.id === 'reels' && !videoPronto ? 'O vídeo ainda está sendo montado'
+              : f.id === 'reels' && !okPeca(video) ? 'Aprove o vídeo'
+              : f.id === 'reels' && !legendaOk ? 'Aprove a legenda do Instagram'
+              : !d.podePublicar ? 'Só quem aprova pode publicar' : ''
+            return { ...f, peca, ja, motivo }
+          })
+          const existentes = botoes.filter((b) => b.peca && !(b.id === 'reels' && r.rede === 'linkedin'))
+          const feitas = existentes.filter((b) => b.ja)
+          const liberados = existentes.filter((b) => !b.ja && !b.motivo)
+          const tudoFeito = existentes.length > 0 && feitas.length === existentes.length
+          const ultima = feitas.map((b) => b.ja!).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0]
+          const pendente = existentes.find((b) => !b.ja && b.motivo)?.motivo
+          const oQue = existentes.map((b) => (b.id === 'carrossel' && r.rede === 'linkedin' ? 'documento deslizável' : b.nome)).join(' e ')
           return (
-            <div key={r.rede} className={`pub-rede${ja ? ' feita' : ''}${esta ? ' ocupada' : ''}`}>
+            <div key={r.rede} className={`pub-rede${tudoFeito ? ' feita' : ''}${esta ? ' ocupada' : ''}`}>
               <div className="pub-cab"><IconeRede rede={r.rede} /><span>{NOME[r.rede]}</span>
-                <em className={ja ? 'ok' : motivo ? '' : 'pronta'}>{ja ? 'Publicado' : esta ? 'Publicando' : motivo ? 'Aguardando' : 'Pronto'}</em></div>
+                <em className={tudoFeito ? 'ok' : liberados.length ? 'pronta' : ''}>{tudoFeito ? 'Publicado' : esta ? 'Publicando' : liberados.length ? 'Pronto' : feitas.length ? 'Em parte' : 'Aguardando'}</em></div>
               <div className="pub-conta">
                 <Avatar foto={r.foto} nome={r.conta ?? NOME[r.rede]} tamanho={36} />
-                <div><strong>{r.conta ?? 'Não conectado'}</strong><small>{ja ? `em ${new Date(ja.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : r.rede === 'linkedin' ? `Documento deslizável + legenda do ${legendaLinkedin ? 'LinkedIn' : 'Instagram'}` : 'Carrossel + legenda do Instagram'}</small></div>
+                <div><strong>{r.conta ?? 'Não conectado'}</strong><small>{tudoFeito && ultima ? `em ${new Date(ultima.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : `${oQue ? oQue[0].toUpperCase() + oQue.slice(1) : 'Nada'} + legenda do ${r.rede === 'linkedin' && legendaLinkedin ? 'LinkedIn' : 'Instagram'}`}</small></div>
               </div>
-              {ja
-                ? <a className="btn-pub ver" href={ja.link ?? '#'} target="_blank" rel="noreferrer"><span>Ver post publicado</span><i aria-hidden>↗</i></a>
-                : <button className="btn-pub" disabled={!!ocupado || !!motivo} onClick={() => publicar(r)}>
-                    <span>{esta ? ocupado.split(':')[1] : 'Publicar carrossel'}</span><i aria-hidden>{esta ? '' : '→'}</i>
-                  </button>}
-              {motivo && !ja && <small className="pub-motivo">{motivo}</small>}
+              <div className="pub-botoes">
+                {botoes.map((b) => {
+                  const aqui = ocupado.startsWith(`${r.rede}:${b.id}:`)
+                  if (b.ja) return (
+                    <a key={b.id} className="btn-pub ver" href={b.ja.link ?? '#'} target="_blank" rel="noreferrer"><span>Ver {b.nome} publicado</span><i aria-hidden>↗</i></a>
+                  )
+                  return (
+                    <button key={b.id} className={`btn-pub${b.peca ? '' : ' sem-peca'}`} disabled={!!ocupado || !!b.motivo} title={b.motivo}
+                      onClick={() => (b.id === 'carrossel' ? publicar(r) : b.id === 'reels' ? publicarReels(r) : undefined)}>
+                      <span>{aqui ? ocupado.split(':').slice(2).join(':') : `Publicar ${b.nome}`}</span><i aria-hidden>{aqui ? '' : '→'}</i>
+                    </button>
+                  )
+                })}
+              </div>
+              {pendente && !tudoFeito && <small className="pub-motivo">{pendente}</small>}
             </div>
           )
         })}
@@ -217,7 +273,7 @@ export default function Publicacao({ producao, carrossel, artigo, legenda, legen
           </div>
         )
       })()}
-      {!prontoParaPublicar && visiveis.length > 0 && <p className="sub" style={{ fontSize: 13 }}>Os botões liberam quando o carrossel e a legenda do Instagram estiverem aprovados. Nada é publicado sem você confirmar.</p>}
+      {visiveis.length > 0 && ((!!carrossel && !prontoParaPublicar) || (!!video && !okPeca(video))) && <p className="sub" style={{ fontSize: 13 }}>Cada botão libera quando a peça dele e a legenda estiverem aprovadas. Nada é publicado sem você confirmar.</p>}
       {d && d.publicacoes.filter((x) => x.status === 'erro' && x.rede !== 'site').slice(0, 3).map((x) => (
         <div key={x.id} className="erro-msg" style={{ fontSize: 13 }}>{NOME[x.rede]}, {new Date(x.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}: {x.erro}</div>
       ))}
