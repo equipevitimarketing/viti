@@ -17,7 +17,8 @@ import { printDaFonte } from "./video/fonte.js";
 import { baixar, criarVideoClone, esperarVideo, gerarFala, palavrasDoSrt } from "./video/heygen.js";
 import { credencialDaEmpresa } from "./video/credencial.js";
 import { conferirRoteiro, gerarSrt, gerarTranscricao, usaApresentador } from "./video/transparencia.js";
-import { duracaoDe, prepararPagina, renderizar, rodar, stills, type Clone, type Palavra, type Plano } from "./video/motor.js";
+import { duracaoDe, prepararPagina, renderizar, rodar, stills, PASTA_RENDER, type Clone, type Palavra, type Plano } from "./video/motor.js";
+import { brollDoNarrado } from "./video/broll.js";
 
 type Render = { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string; heygenId?: string; montadoEm?: string };
 type Conteudo = { modo: "clone" | "narrado"; roteiro: RoteiroVideo; render?: Render };
@@ -173,6 +174,11 @@ async function montarEm(dir: string, pronta: string, peca: Awaited<ReturnType<ty
     print, imagens, provas, cenas: r.cenas,
     marca: { nome: empresa?.nome ?? "", handle, logo, viti, fraseFinal: r.fraseFinal, destaqueFinal: r.destaqueFinal, cores },
   };
+  // Narrado: B-roll real (vídeo ou foto do banco de imagens pela busca de cada cena), baixado para a pasta do vídeo.
+  if (modo === "narrado") {
+    await etapa(peca.id, { status: "montando", etapa: "Buscando imagens de apoio" });
+    plano.broll = await brollDoNarrado(dir, r.cenas ?? [], palavras, avisos);
+  }
   await prepararPagina(dir, plano, palavras);
   // Legenda revisada (SRT, do texto exato do roteiro) e transcrição, para as redes e para o site.
   await writeFile(path.join(dir, "legenda.srt"), gerarSrt(palavras));
@@ -192,6 +198,8 @@ async function montarEm(dir: string, pronta: string, peca: Awaited<ReturnType<ty
   let parar = false;
   await renderizar({
     dir, plano, voz, clone, saida: path.join(dir, "final.mp4"), capa: path.join(dir, "capa.jpg"),
+    // trilha própria da Viti (sintetizada, sem licença de terceiros), baixa e com ducking sob a voz
+    trilha: modo === "narrado" ? path.join(PASTA_RENDER, "engine", "trilha", "viti-1.m4a") : null,
     aoProgresso: (x) => { if (x - ultimo >= 0.1) { ultimo = x; etapa(peca.id, { status: "montando", etapa: `Montando o vídeo (${Math.round(x * 100)}%)`, progresso: x }).catch((e) => { if (e instanceof Interrompida) parar = true; }); } },
     parar: () => parar,
   });

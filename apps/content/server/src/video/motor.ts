@@ -27,6 +27,8 @@ export type Plano = {
   // Prints de outras fontes citadas (cena prova_fonte, pelo índice da fonte no roteiro).
   provas?: { fonte: number; src: string; w: number; h: number; foco: [number, number, number, number] | null; credito: string }[];
   cenas: unknown[];
+  // Narrado: mídia do B-roll por índice da cena (foto do banco, foto enviada ou vídeo extraído em quadros JPG).
+  broll?: Record<string, { tipo: "foto" | "video"; src?: string; base?: string; n?: number; fps?: number; credito?: string }>;
   marca: { nome: string; handle: string; logo: string | null; viti: boolean; fraseFinal: string; destaqueFinal: string; cores?: { destaque: string | null; escuro: string | null; claro: string | null } };
 };
 
@@ -49,7 +51,8 @@ export async function duracaoDe(arquivo: string) {
 // Monta a pasta de trabalho: página, plano e link para o motor.
 export async function prepararPagina(dir: string, plano: Plano, palavras: Palavra[]) {
   await mkdir(dir, { recursive: true });
-  await copyFile(path.join(PASTA_RENDER, "pagina.html"), path.join(dir, "index.html"));
+  // O narrado tem motor próprio (explicação animada); o clone segue com a página de opinião.
+  await copyFile(path.join(PASTA_RENDER, plano.modo === "narrado" ? "pagina-narrado.html" : "pagina.html"), path.join(dir, "index.html"));
   const eng = path.join(dir, "engine");
   if (!existsSync(eng)) await symlink(path.join(PASTA_RENDER, "engine"), eng, "dir");
   await writeFile(path.join(dir, "plano.js"), `window.PLANO=${JSON.stringify(plano)};\nwindow.WORDS=${JSON.stringify(palavras)};\n`);
@@ -69,7 +72,8 @@ async function abrir(browser: Browser, dir: string) {
   return page;
 }
 
-const seek = (page: Page, t: number) => page.evaluate((t) => { (window as any).V.seek(t); }, t);
+// V.antes(t) (narrado) troca o quadro dos vídeos de B-roll e espera a imagem decodificar antes da captura.
+const seek = (page: Page, t: number) => page.evaluate(async (t) => { const V = (window as any).V; if (V.antes) await V.antes(t); V.seek(t); }, t);
 
 // Folha de quadros para conferência (qa.jpg) e a capa (capa.jpg).
 export async function stills(dir: string, tempos: number[], saida: string) {
@@ -87,7 +91,7 @@ export async function stills(dir: string, tempos: number[], saida: string) {
 export type Clone = { arquivo: string; alpha: boolean };
 
 // Render completo: quadros da página (fundo + motion + legenda) -> ffmpeg com o clone por cima, voz e efeitos.
-export async function renderizar(o: { dir: string; plano: Plano; voz: string; clone?: Clone | null; saida: string; capa: string; aoProgresso?: (p: number) => void; parar?: () => boolean }) {
+export async function renderizar(o: { dir: string; plano: Plano; voz: string; clone?: Clone | null; trilha?: string | null; saida: string; capa: string; aoProgresso?: (p: number) => void; parar?: () => boolean }) {
   const { dir, plano } = o;
   const browser = await chromium.launch();
   try {
@@ -109,7 +113,15 @@ export async function renderizar(o: { dir: string; plano: Plano; voz: string; cl
     } else filtro = "[0:v]format=yuv420p[v]";
     const ia = o.clone ? 2 : 1;
     args.push("-i", o.voz, "-i", sfx);
-    filtro += `;[${ia}:a]aresample=48000,aformat=channel_layouts=stereo,apad[voz];[voz][${ia + 1}:a]amix=inputs=2:normalize=0:duration=longest,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]`;
+    if (o.trilha) {
+      // trilha baixa em loop, abaixa sozinha quando a voz entra (sidechain) e some no fim
+      args.push("-stream_loop", "-1", "-i", o.trilha);
+      const fim = Math.max(0, plano.duracao - 1.6).toFixed(2);
+      filtro += `;[${ia}:a]aresample=48000,aformat=channel_layouts=stereo,apad,asplit=2[voz][chave]` +
+        `;[${ia + 2}:a]aresample=48000,aformat=channel_layouts=stereo,volume=-17dB,afade=t=in:d=0.6,afade=t=out:st=${fim}:d=1.6[tr0]` +
+        `;[tr0][chave]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=350[tr]` +
+        `;[voz][${ia + 1}:a][tr]amix=inputs=3:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]`;
+    } else filtro += `;[${ia}:a]aresample=48000,aformat=channel_layouts=stereo,apad[voz];[voz][${ia + 1}:a]amix=inputs=2:normalize=0:duration=longest,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]`;
     args.push("-filter_complex", filtro, "-map", "[v]", "-map", "[a]", "-t", plano.duracao.toFixed(3),
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", String(FPS),
       "-c:a", "aac", "-b:a", "192k",
