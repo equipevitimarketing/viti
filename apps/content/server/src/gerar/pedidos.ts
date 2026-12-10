@@ -106,9 +106,18 @@ const ELEMENTOS = `ILUSTRAÇÕES (biblioteca Motion Fino, linhas finas nas cores
 Com ilustração, o texto do slide fica ainda mais curto (1 frase) e a lista de itens não aparece em tópicos.`;
 
 // Quem aparece na capa: o Claude escolhe pelo contexto e a plataforma busca a foto (lib/bancoImagens).
-const CAPA_PESSOA = `- CAPA COM PESSOA, OBRIGATÓRIO. Escolha em "capa" quem aparece no slide 1, pelo assunto desta produção:
+// Estilo tweet: a pessoa do contexto (fundador, CEO, autor) vem antes de tudo.
+const CAPA_TWEET = `- CAPA COM PESSOA DO CONTEXTO, OBRIGATÓRIO. Escolha em "capa" quem aparece no slide 1, nesta ordem de prioridade:
+  1. pessoa_publica: SEMPRE que o assunto tiver um protagonista com rosto conhecido. Se o assunto é uma empresa, produto ou plataforma, use o fundador ou o CEO dela (ex. Meta, Instagram, WhatsApp: Mark Zuckerberg; X, Tesla, SpaceX: Elon Musk; Oracle: Larry Ellison; Google: Larry Page, ou Sundar Pichai quando for uma decisão atual do CEO; Nvidia: Jensen Huang; Apple: Tim Cook; OpenAI: Sam Altman). Se é uma lei, decisão ou órgão, a autoridade à frente dele. Se é um livro ou uma ideia, o autor. Escreva em pessoaPublica o NOME COMPLETO DA PESSOA, nunca o da empresa, e confira que é a pessoa certa para aquela empresa.
+     O carrossel informa sobre a pessoa ou a empresa dela; nunca sugira que ela indica, usa, patrocina ou recomenda o cliente, e não invente fala dela (só frase pública e verificável, citada como tal).
+  2. foto_do_cliente: quando o assunto não tem protagonista conhecido e o conteúdo é a voz, a opinião ou a experiência da marca, com foto adequada do dono ou da equipe na lista. Ponha o id no campo foto do slide 1.
+  3. banco_de_imagens: nos demais casos. A pessoa deve parecer o público ou o personagem da história (ex. o advogado, o dono da loja, a paciente), no clima do tema.
+  4. sem_pessoa: só se nada acima fizer sentido.
+  Com pessoa_publica ou banco_de_imagens, o slide 1 fica com foto "nenhuma": a plataforma busca a imagem. Preencha sempre "busca" (em inglês) com a pessoa e a cena ideais, para servir de reserva.`;
+// Escuro com foto: o dono vem primeiro; pessoa pública só quando o assunto é ela.
+const CAPA_ESCURO = `- CAPA COM PESSOA, OBRIGATÓRIO. Escolha em "capa" quem aparece no slide 1, pelo assunto desta produção:
   - foto_do_cliente: o conteúdo é a voz, a opinião ou a experiência da marca e a lista de fotos tem o dono ou alguém da equipe que combina. É a escolha PREFERIDA quando existe foto adequada. Ponha o id no campo foto do slide 1.
-  - pessoa_publica: SÓ quando o assunto é diretamente essa pessoa (notícia sobre ela, declaração pública, livro ou ideia dela). Nome completo em pessoaPublica. O carrossel informa sobre ela; nunca sugira que ela indica, usa, patrocina ou recomenda o cliente, e não invente fala dela (só frase pública e verificável, citada como tal).
+  - pessoa_publica: SÓ quando o assunto é diretamente essa pessoa (notícia sobre ela, declaração pública, livro ou ideia dela). Nome completo da pessoa em pessoaPublica. O carrossel informa sobre ela; nunca sugira que ela indica, usa, patrocina ou recomenda o cliente, e não invente fala dela (só frase pública e verificável, citada como tal).
   - banco_de_imagens: nos demais casos. A pessoa deve parecer o público ou o personagem da história (ex. o advogado, o dono da loja, a paciente), no clima do tema.
   - sem_pessoa: só se nada acima fizer sentido.
   Com pessoa_publica ou banco_de_imagens, o slide 1 fica com foto "nenhuma": a plataforma busca a imagem. Preencha sempre "busca" (em inglês) com a pessoa e a cena ideais, para servir de reserva.`;
@@ -125,8 +134,7 @@ Regras do formato:
 - realce: 1 a 3 palavras do título que levam a cor de destaque (copie o trecho exato do título).
 - prova: uma linha curta que sustenta o slide (dado do material, fonte, livro, resultado). Nunca invente número.
 - FUNDO CLARO É O PADRÃO (vale acima do guia da marca): a maioria dos slides de conteúdo com fundo "claro" e 1 ou 2 slides de virada ou alerta com fundo "escuro", para quebrar o ritmo. Nunca dois escuros seguidos.
-${ELEMENTOS}
-${CAPA_PESSOA}`;
+${ELEMENTOS}`;
 
 const MODELOS: Record<ModeloCarrossel, (c: Cliente) => string> = {
   editorial: () => `Escreva o CARROSSEL de 7 slides (capa, 5 de conteúdo e chamada final), com texto e visual de cada slide.
@@ -138,12 +146,14 @@ Como o painel desenha: capa com a foto da pessoa ocupando o slide, cabeçalho de
 Use layout "capa" no slide 1, "cta" no último e "afirmacao" ou "lista" no miolo. O campo alinhamento é ignorado neste modelo.
 Bom exemplo de ritmo: um item por slide com uma metáfora curta ("o ouvido", "a mão", "o olho").
 
-${BASE_STORY}${semPublicas(c)}`,
+${BASE_STORY}
+${CAPA_TWEET}${semPublicas(c)}`,
   escuro: (c) => `Escreva o CARROSSEL no modelo ESCURO COM FOTO, de 8 a 10 slides.
 Como o painel desenha: capa com foto de pessoa e título em caixa alta embaixo, com reticências de curiosidade quando couber. Miolo (fundo branco nos slides "claro", preto nos "escuro") com o logo pequeno no topo, contador n/total, eyebrow com o número do item, título, 2 frases curtas (a dor e a virada), a prova em caixa alta (ex. "LIVRO: título, autor" ou a fonte do dado) e, se houver foto, uma foto cinematográfica com moldura branca.
 Use layout "capa" no slide 1, "cta" no último e "afirmacao" no miolo. O campo alinhamento é ignorado neste modelo.
 
-${BASE_STORY}${semPublicas(c)}`,
+${BASE_STORY}
+${CAPA_ESCURO}${semPublicas(c)}`,
 };
 
 // Chamada final: segue o que o cliente escolheu. Comentar palavra só quando ele pediu.
