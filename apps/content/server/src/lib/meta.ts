@@ -117,11 +117,23 @@ export async function paginasMeta(tokenUsuario: string) {
 }
 
 // Reels no Instagram: contêiner REELS com o MP4 público, espera o processamento e publica.
-export async function publicarReelInstagram(igId: string, token: string, videoUrl: string, legenda: string, capaUrl?: string, via: Via = "facebook") {
-  const c = await graph<{ id: string }>(`${igId}/media`, {
+// rotuloIA: marca "Informações de IA" (is_ai_generated). Se a Meta recusar o parâmetro, publica sem ele
+// e devolve rotulo "manual" para a equipe marcar no app.
+export async function publicarReelInstagram(igId: string, token: string, videoUrl: string, legenda: string, capaUrl?: string, via: Via = "facebook", rotuloIA = false) {
+  const params = {
     media_type: "REELS", video_url: videoUrl, caption: legenda, share_to_feed: "true", access_token: token,
     ...(capaUrl ? { cover_url: capaUrl } : {}),
-  }, "POST", via);
+  };
+  let rotulo: "aplicado" | "manual" | null = null;
+  let c: { id: string };
+  if (rotuloIA) {
+    try { c = await graph<{ id: string }>(`${igId}/media`, { ...params, is_ai_generated: "true" }, "POST", via); rotulo = "aplicado"; }
+    catch (e) {
+      if (!/is_ai_generated|param|parâmetro|\(código 100\b/i.test((e as Error).message)) throw e;
+      c = await graph<{ id: string }>(`${igId}/media`, params, "POST", via);
+      rotulo = "manual";
+    }
+  } else c = await graph<{ id: string }>(`${igId}/media`, params, "POST", via);
   for (let i = 0; ; i++) {
     const s = await graph<{ status_code: string; status?: string }>(c.id, { fields: "status_code,status", access_token: token }, "GET", via);
     if (s.status_code === "FINISHED") break;
@@ -131,7 +143,7 @@ export async function publicarReelInstagram(igId: string, token: string, videoUr
   }
   const pub = await graph<{ id: string }>(`${igId}/media_publish`, { creation_id: c.id, access_token: token }, "POST", via);
   const info = await graph<{ permalink?: string }>(pub.id, { fields: "permalink", access_token: token }, "GET", via).catch(() => ({ permalink: undefined }));
-  return { id: pub.id, link: info.permalink ?? null };
+  return { id: pub.id, link: info.permalink ?? null, rotulo };
 }
 
 // Vídeo na Página do Facebook (a Meta baixa o MP4 da URL pública).

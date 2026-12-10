@@ -4,11 +4,12 @@ import { CampoTexto } from './Microfone'
 import { confirmar } from './Confirmar'
 import ConviteIntegracao from './ConviteIntegracao'
 import BotaoInterromper from './Interromper'
+import PublicacaoSegura from './PublicacaoSegura'
 import type { Integracoes } from '../lib/integracoes'
 
 const NOME_CENA: Record<string, string> = {
   manchete: 'Frase na tela', lista: 'Lista', numero: 'Número', comparacao: 'Comparação', tela_cheia: 'Tela cheia',
-  destaque_fonte: 'Destaque da fonte', mostrar_imagem: 'Imagem do fato', cta: 'Chamada',
+  destaque_fonte: 'Destaque da fonte', prova_fonte: 'Prova da fonte', mostrar_imagem: 'Imagem do fato', cta: 'Chamada',
 }
 
 // Vídeo de opinião (com o apresentador) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
@@ -29,7 +30,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
 
   const acao = async (url: string, corpo?: unknown) => {
     setOcupado(true); setMsg('')
-    try { const x = await api<{ link?: string }>(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); if (x?.link) setMsg(`Publicado: ${x.link}`); aoMudar() }
+    try { const x = await api<{ link?: string; aviso?: string }>(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); if (x?.link) setMsg(`Publicado: ${x.link}${x.aviso ? `. ${x.aviso}` : ''}`); aoMudar() }
     catch (e: any) { setMsg(e.message) }
     finally { setOcupado(false) }
   }
@@ -107,6 +108,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
               ))}
             </ul>
             {!!r?.avisos?.length && <ul className="avisos-video">{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul>}
+            {pronto && <PublicacaoSegura pecaId={peca.id} versao={peca.versao} />}
           </div>
         </div>
       )}

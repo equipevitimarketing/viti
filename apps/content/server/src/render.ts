@@ -2,7 +2,7 @@
 // Um vídeo por vez (RENDER_CONCORRENCIA=1) para não disputar a CPU com o painel.
 import "dotenv/config";
 import { Worker } from "bullmq";
-import { copyFile, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { coreDb } from "@viti/core";
@@ -16,6 +16,7 @@ import type { RoteiroVideo } from "./gerar/esquemas.js";
 import { printDaFonte } from "./video/fonte.js";
 import { baixar, criarVideoClone, esperarVideo, gerarFala, palavrasDoSrt } from "./video/heygen.js";
 import { credencialDaEmpresa } from "./video/credencial.js";
+import { conferirRoteiro, gerarSrt, gerarTranscricao, usaApresentador } from "./video/transparencia.js";
 import { duracaoDe, prepararPagina, renderizar, rodar, stills, type Clone, type Palavra, type Plano } from "./video/motor.js";
 
 type Render = { status: string; etapa: string; progresso?: number; video?: string; capa?: string; duracao?: number; avisos?: string[]; erro?: string; heygenId?: string; montadoEm?: string };
@@ -74,6 +75,19 @@ async function montarEm(dir: string, pronta: string, peca: Awaited<ReturnType<ty
     const pr = await printDaFonte(fonte.url, path.join(dir, "print.jpg")).catch((e) => { avisos.push(`print da fonte falhou: ${(e as Error).message}`); return null; });
     if (pr) print = { src: "print.jpg", w: pr.w, h: pr.h, foco: pr.foco };
     else avisos.push("A página da fonte não abriu (bloqueio ou paywall): o vídeo usa o cartão com a manchete.");
+  }
+  // Prova visual: print das outras fontes que o roteiro cita com link (até 3), para a cena prova_fonte.
+  const provas: NonNullable<Plano["provas"]> = [];
+  const principal = (fonte?.url ?? "").replace(/\/$/, "");
+  for (const [i, f] of (r.fontes ?? []).entries()) {
+    if (provas.length >= 3) break;
+    const url = (f.url ?? "").trim();
+    if (!f.noMaterial || !/^https?:\/\//i.test(url) || url.replace(/\/$/, "") === principal) continue;
+    if (!(r.cenas ?? []).some((c) => c.tipo === "prova_fonte" && c.fonte === i)) continue;
+    const arq = `prova${i}.jpg`;
+    const pr = await printDaFonte(url, path.join(dir, arq)).catch(() => null);
+    if (pr) provas.push({ fonte: i, src: arq, w: pr.w, h: pr.h, foco: pr.foco, credito: f.fonte });
+    else avisos.push(`print da fonte "${f.fonte}" não abriu: a cena dela fica sem a prova visual`);
   }
   const anexos = (await db.anexoProducao.findMany({ where: { producaoId: p.id, pecaId: null, papel: "midia" }, orderBy: { criadoEm: "asc" } })).filter((a) => IMAGENS.includes(a.mime) && a.caminho);
   const imagens: Plano["imagens"] = [];
@@ -156,10 +170,18 @@ async function montarEm(dir: string, pronta: string, peca: Awaited<ReturnType<ty
     modo, titulo: r.titulo, fimFala: +fimFala.toFixed(3), duracao: +(fimFala + 2.4).toFixed(3),
     kicker: r.kicker, palavrasChave: r.palavrasChave,
     fonte: fonte?.veiculo || fonte?.titulo ? { veiculo: fonte.veiculo ?? "", titulo: fonte.titulo ?? "", data: fonte.data ?? "" } : null,
-    print, imagens, cenas: r.cenas,
+    print, imagens, provas, cenas: r.cenas,
     marca: { nome: empresa?.nome ?? "", handle, logo, viti, fraseFinal: r.fraseFinal, destaqueFinal: r.destaqueFinal, cores },
   };
   await prepararPagina(dir, plano, palavras);
+  // Legenda revisada (SRT, do texto exato do roteiro) e transcrição, para as redes e para o site.
+  await writeFile(path.join(dir, "legenda.srt"), gerarSrt(palavras));
+  await writeFile(path.join(dir, "transcricao.txt"), gerarTranscricao(r.fala));
+  if (usaApresentador(modo)) {
+    const conf = conferirRoteiro(r, { tema: p.tema, fonteUrl: fonte?.url ?? null, fonteTitulo: fonte?.titulo ?? null });
+    if (conf.semProvaVisual) avisos.push("O vídeo cita fonte, mas nenhuma cena mostra o print dela (destaque da fonte ou prova da fonte).");
+    if (conf.secundarias.length) avisos.push(`Fonte não primária: ${conf.secundarias.map((f) => f.fonte).join("; ")}. Prefira a origem do dado.`);
+  }
 
   // 4. Conferência e render
   await etapa(peca.id, { status: "montando", etapa: "Conferindo as cenas" });
