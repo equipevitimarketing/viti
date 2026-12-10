@@ -169,7 +169,7 @@ async function resolverCapa(peca: { id: string; producaoId: string; refazer: boo
           const arq = await baixarFoto(foto.url, pastaProducao(peca.producaoId));
           const a = await db.anexoProducao.create({ data: {
             producaoId: peca.producaoId, pecaId: peca.id, papel: "banco", ...arq,
-            nome: `Capa · ${foto.fonte === "wikimedia" ? "Wikimedia Commons" : "Pexels"} · ${foto.autor}`.slice(0, 190),
+            nome: `Capa · ${({ wikimedia: "Wikimedia Commons", pexels: "Pexels", pixabay: "Pixabay" })[foto.fonte]} · ${foto.autor}`.slice(0, 190),
             texto: JSON.stringify({ chave, ...foto }),
           } });
           s1.foto = `a-${a.id}`;
