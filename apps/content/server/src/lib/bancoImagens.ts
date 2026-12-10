@@ -5,12 +5,12 @@ import path from "node:path";
 // Pessoa da capa do carrossel, escolhida pelo contexto da produção:
 // - foto do cliente (fotos que ele subiu e autorizou), preferida quando é a voz da marca;
 // - pessoa pública, só quando o assunto é ela, com foto de licença livre (Wikimedia Commons) e crédito no slide;
-// - banco de imagens com licença comercial (Pexels), para os demais casos.
+// - banco de imagens com licença comercial (Pexels ou Pixabay, o que tiver chave), para os demais casos.
 
 export type OrigemCapa = "foto_do_cliente" | "pessoa_publica" | "banco_de_imagens" | "sem_pessoa";
 export type PedidoCapa = { origem: OrigemCapa; pessoaPublica: string; busca: string };
 export type FotoEncontrada = {
-  url: string; fonte: "pexels" | "wikimedia"; autor: string; licenca: string; pagina: string;
+  url: string; fonte: "pexels" | "pixabay" | "wikimedia"; autor: string; licenca: string; pagina: string;
   // Crédito que aparece no slide (licenças CC BY e CC BY-SA exigem). Vazio quando a licença não pede.
   credito: string;
 };
@@ -66,11 +66,20 @@ export async function buscarPessoaPublica(nome: string, f: Buscador = fetch): Pr
   return null;
 }
 
-// Banco de imagens (Pexels): licença livre para uso comercial, sem crédito obrigatório. Precisa da PEXELS_API_KEY.
+// Banco de imagens: Pexels ou Pixabay, licença livre para uso comercial, sem crédito obrigatório.
+// Usa o que tiver chave no servidor (PEXELS_API_KEY ou PIXABAY_API_KEY); com as duas, tenta o Pexels primeiro.
 // pular = quantas fotos desta mesma busca já foram usadas (Refazer traz outra pessoa).
-export async function buscarBanco(busca: string, pular = 0, f: Buscador = fetch, chave = process.env.PEXELS_API_KEY): Promise<FotoEncontrada | null> {
+export async function buscarBanco(busca: string, pular = 0, f: Buscador = fetch, pexels = process.env.PEXELS_API_KEY, pixabay = process.env.PIXABAY_API_KEY): Promise<FotoEncontrada | null> {
   const q = busca.trim();
-  if (!q || !chave) return null;
+  if (!q) return null;
+  if (pexels) {
+    const achou = await buscarPexels(q, pular, f, pexels).catch(() => null);
+    if (achou) return achou;
+  }
+  return pixabay ? buscarPixabay(q, pular, f, pixabay) : null;
+}
+
+async function buscarPexels(q: string, pular: number, f: Buscador, chave: string): Promise<FotoEncontrada | null> {
   const d = await json(f, `https://api.pexels.com/v1/search?per_page=15&orientation=portrait&query=${encodeURIComponent(q)}`, { Authorization: chave });
   const fotos: any[] = (d.photos ?? []).filter((p: any) => p?.src?.original);
   if (!fotos.length) return null;
@@ -78,7 +87,16 @@ export async function buscarBanco(busca: string, pular = 0, f: Buscador = fetch,
   return { url: `${p.src.original}?auto=compress&cs=tinysrgb&w=1400`, fonte: "pexels", autor: String(p.photographer ?? ""), licenca: "Pexels", pagina: String(p.url ?? ""), credito: "" };
 }
 
-export const bancoConfigurado = () => !!process.env.PEXELS_API_KEY;
+// Pixabay: a chave sai na hora ao criar a conta. Pede para baixar a imagem (não usar o link direto), o que já fazemos.
+async function buscarPixabay(q: string, pular: number, f: Buscador, chave: string): Promise<FotoEncontrada | null> {
+  const d = await json(f, `https://pixabay.com/api/?key=${encodeURIComponent(chave)}&image_type=photo&orientation=vertical&safesearch=true&per_page=20&q=${encodeURIComponent(q.slice(0, 100))}`);
+  const fotos: any[] = (d.hits ?? []).filter((p: any) => p?.largeImageURL);
+  if (!fotos.length) return null;
+  const p = fotos[pular % fotos.length];
+  return { url: String(p.largeImageURL), fonte: "pixabay", autor: String(p.user ?? ""), licenca: "Pixabay", pagina: String(p.pageURL ?? ""), credito: "" };
+}
+
+export const bancoConfigurado = () => !!(process.env.PEXELS_API_KEY || process.env.PIXABAY_API_KEY);
 
 // Chave da escolha, para reaproveitar a foto ou trazer a próxima no Refazer.
 export const chaveCapa = (p: PedidoCapa) => `${p.origem}:${(p.origem === "pessoa_publica" ? p.pessoaPublica : p.busca).trim().toLowerCase()}`;

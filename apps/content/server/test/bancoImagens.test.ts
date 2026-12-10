@@ -60,6 +60,17 @@ test("banco: sem chave não busca; com chave pega retrato e o Refazer traz a pr�
   assert.equal((await buscarBanco("lawyer portrait", 1, f, "chave"))?.autor, "Fotógrafo 2");
 });
 
+test("banco: sem Pexels usa o Pixabay (retrato vertical, foto grande)", async () => {
+  const { f, chamadas } = falso({ "pixabay.com/api": { hits: [{ largeImageURL: "https://pixabay/1.jpg", user: "Autora", pageURL: "https://pixabay.com/p/1" }] } });
+  const a = await buscarBanco("female lawyer office", 0, f, "", "chave-pixabay");
+  assert.equal(a?.fonte, "pixabay");
+  assert.equal(a?.url, "https://pixabay/1.jpg");
+  assert.equal(a?.credito, "");
+  assert.match(chamadas[0].url, /orientation=vertical/);
+  assert.match(chamadas[0].url, /key=chave-pixabay/);
+  assert.equal(await buscarBanco("x", 0, f, "", ""), null);
+});
+
 test("pessoa pública desligada ou sem foto livre cai no banco de imagens", async () => {
   process.env.PEXELS_API_KEY = "chave";
   try {
