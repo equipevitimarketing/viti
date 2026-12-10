@@ -861,7 +861,7 @@ app.get("/api/pecas/:id/publicacao-segura", { preHandler: exigeLogin }, async (r
   // Lista de conferência (só equipe): o que a plataforma já garantiu e o que ainda é manual em cada rede.
   type Item = { item: string; estado: "ok" | "manual" | "pendente" | "nao_se_aplica"; detalhe: string };
   const cenas = roteiro?.cenas ?? [];
-  const provas = cenas.filter((x) => x.tipo === "destaque_fonte" || x.tipo === "prova_fonte").length;
+  const provas = cenas.filter((x) => x.tipo === "destaque_fonte" || x.tipo === "prova_fonte" || x.tipo === "fonte").length;
   const fatos = roteiro?.fontes ?? [];
   const rotuloDe = (rede: RedeVideo): Item => {
     const nome = { instagram: "Instagram / Reels: Informações de IA", facebook: "Facebook: rótulo de IA", youtube: "YouTube: conteúdo alterado ou sintético", tiktok: "TikTok: conteúdo gerado por IA" }[rede];

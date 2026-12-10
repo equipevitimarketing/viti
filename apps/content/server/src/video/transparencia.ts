@@ -61,7 +61,7 @@ export function conferirRoteiro(r: RoteiroVideo, o: { tema?: string; fonteUrl?: 
     ? (r.temaPolitico.motivo || "tema eleitoral ou político")
     : termos.length ? `termos eleitorais: ${termos.join(", ")}` : null;
   const temFonte = !!o.fonteUrl || fontes.some((f) => f.url);
-  const mostra = (r.cenas ?? []).some((c) => c.tipo === "destaque_fonte" || c.tipo === "prova_fonte");
+  const mostra = (r.cenas ?? []).some((c) => c.tipo === "destaque_fonte" || c.tipo === "prova_fonte" || c.tipo === "fonte");
   return { semRespaldo, secundarias, politico, semProvaVisual: temFonte && !mostra };
 }
 

@@ -98,6 +98,33 @@ async function buscarPixabay(q: string, pular: number, f: Buscador, chave: strin
 
 export const bancoConfigurado = () => !!(process.env.PEXELS_API_KEY || process.env.PIXABAY_API_KEY);
 
+// B-roll do vídeo narrado: vídeo curto do banco (Pixabay primeiro, depois Pexels), licença livre para uso comercial.
+// Escolhe o arquivo de até ~1920 px, com 3 s ou mais; pular traz o próximo resultado da mesma busca.
+export type VideoEncontrado = { url: string; fonte: "pixabay" | "pexels"; autor: string; pagina: string; largura: number; altura: number; duracao: number };
+export async function buscarVideoBanco(busca: string, pular = 0, f: Buscador = fetch, pixabay = process.env.PIXABAY_API_KEY, pexels = process.env.PEXELS_API_KEY): Promise<VideoEncontrado | null> {
+  const q = busca.trim().slice(0, 100);
+  if (!q) return null;
+  if (pixabay) {
+    const d = await json(f, `https://pixabay.com/api/videos/?key=${encodeURIComponent(pixabay)}&safesearch=true&per_page=20&q=${encodeURIComponent(q)}`).catch(() => null);
+    const hits: any[] = (d?.hits ?? []).filter((h: any) => (h?.duration ?? 0) >= 3);
+    const opcoes = hits.map((h) => {
+      const v = h.videos ?? {};
+      const arq = [v.medium, v.large, v.small].find((x: any) => x?.url && x.width && x.width <= 1920);
+      return arq ? { url: String(arq.url), fonte: "pixabay" as const, autor: String(h.user ?? ""), pagina: String(h.pageURL ?? ""), largura: Number(arq.width), altura: Number(arq.height), duracao: Number(h.duration) } : null;
+    }).filter((x): x is VideoEncontrado => !!x);
+    if (opcoes.length) return opcoes[pular % opcoes.length];
+  }
+  if (pexels) {
+    const d = await json(f, `https://api.pexels.com/videos/search?per_page=15&query=${encodeURIComponent(q)}`, { Authorization: pexels }).catch(() => null);
+    const opcoes = ((d?.videos ?? []) as any[]).filter((v) => (v?.duration ?? 0) >= 3).map((v) => {
+      const arq = ((v.video_files ?? []) as any[]).filter((x) => x?.link && x.width && Math.max(x.width, x.height) <= 1920).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      return arq ? { url: String(arq.link), fonte: "pexels" as const, autor: String(v.user?.name ?? ""), pagina: String(v.url ?? ""), largura: Number(arq.width), altura: Number(arq.height), duracao: Number(v.duration) } : null;
+    }).filter((x): x is VideoEncontrado => !!x);
+    if (opcoes.length) return opcoes[pular % opcoes.length];
+  }
+  return null;
+}
+
 // Chave da escolha, para reaproveitar a foto ou trazer a próxima no Refazer.
 export const chaveCapa = (p: PedidoCapa) => `${p.origem}:${(p.origem === "pessoa_publica" ? p.pessoaPublica : p.busca).trim().toLowerCase()}`;
 

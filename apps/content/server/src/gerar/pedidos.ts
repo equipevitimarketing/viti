@@ -252,17 +252,44 @@ Baseie cada item só no que está nos materiais. Quando algo não aparecer, diga
 
 export type FonteOpiniao = { url?: string; veiculo?: string; titulo?: string; data?: string; resumo?: string };
 
-const REGRAS_VIDEO = (modo: "clone" | "narrado") => `Regras do vídeo ${modo === "clone" ? "de OPINIÃO com o CLONE do dono do perfil (ele aparece recortado no canto inferior direito, o fato comentado ocupa o fundo)" : "NARRADO (voz do dono, sem rosto; o print da notícia fica fixado no topo e as peças de motion ilustram a fala embaixo)"}:
+// Narrado v2: explicação animada no padrão dos vídeos de referência aprovados pelo dono da Viti (dez/2026).
+export const ICONES_VIDEO = ["users", "user", "user-check", "message-circle", "message-square", "phone", "smartphone", "mail", "search", "package", "boxes", "warehouse", "truck", "car", "wrench", "settings", "database", "server", "cloud", "bot", "brain", "sparkles", "zap", "rocket", "target", "trending-up", "trending-down", "chart-line", "chart-column", "chart-pie", "dollar-sign", "wallet", "receipt", "shopping-cart", "store", "building-2", "briefcase", "scale", "gavel", "file-text", "clipboard-check", "calendar", "clock", "timer", "circle-check", "circle-x", "triangle-alert", "shield-check", "lock", "key", "globe", "monitor", "layout-dashboard", "megaphone", "heart", "star", "thumbs-up", "lightbulb", "puzzle", "link", "workflow", "refresh-cw", "hand-coins", "handshake", "graduation-cap", "stethoscope", "house", "map-pin", "camera", "video", "pen-tool", "palette", "layers", "filter", "list-checks", "mouse-pointer-click", "bell", "send", "award", "crown", "flame", "hourglass", "percent", "calculator", "banknote", "piggy-bank", "credit-card", "gauge", "cpu", "headset", "inbox", "landmark", "newspaper", "eye", "ban"];
+const REGRAS_NARRADO = `- Formato: explicação animada e rápida, sem rosto. A fala é dividida em seções numeradas (01, 02, 03...) e cada ideia vira uma ilustração de interface que se monta na palavra falada. Ritmo de vídeo profissional: uma cena nova a cada 2,5 a 5 segundos, 10 a 16 cenas emendadas (cada cena começa onde a anterior termina), nenhuma tela parada.
+- Estrutura: 1ª cena "capa" (o gancho em 1 a 3 linhas grandes, com ícones soltos); depois as seções numeradas; perto do fim um "contraste" ou "numero" com a virada; última cena "cta" (destaque = a PALAVRA que a pessoa comenta, ex. 'AGENTE', e a fala termina pedindo o comentário).
+- Varie: use pelo menos 6 tipos diferentes e não repita o mesmo tipo em seguida.
+- Tipos de cena do narrado:
+  capa (gancho: linhas grandes, rotulo = etiqueta curta, itens = até 4 ícones soltos) |
+  icones (grade de 3 a 6 opções com ícone; uma lupa percorre e escolhe a do "destaque"; rotulo = selo do escolhido, ex. 'certa') |
+  hub (centro = rotulo + icone; itens = 2 a 6 recursos que se ligam ao centro; destaque = selo, ex. '+ 5 recursos') |
+  checklist (rotulo = título do cartão; itens = 2 a 5 passos marcados um a um, na palavra) |
+  fluxo (itens = 2 a 3 entradas que se ligam ao centro rotulo/icone; dados = 2 a 3 indicadores do resultado; destaque = título do resultado) |
+  painel (rotulo = título; dados = 2 a 3 indicadores contando; gráfico subindo) |
+  numero (número falado grande com anel; rotulo = legenda) |
+  colunas (barras = 2 a 3 colunas comparativas, com texto do valor) |
+  celular (conversa: itens alternando cliente e marca, começando pelo cliente; rotulo = nome do contato; destaque = aviso que chega no fim) |
+  janela (site ou sistema montando: linhas = título e botão; itens = 3 blocos com ícone; rotulo = endereço) |
+  contraste (linhas = 'Não é X' e 'É Y'; itens = 1º ícone que é riscado e 1 a 2 ícones da virada) |
+  broll (imagem ou vídeo real em tela cheia, 1 a 2 vezes no vídeo: busca em inglês com 2 a 4 palavras concretas do que aparece; ou imagem = índice da imagem enviada; linhas = 1 linha curta; rotulo = etiqueta) |
+  fonte (print da notícia com a manchete marcada; use quando a fala cita a fonte, com secao) |
+  prova_fonte (print de outra fonte listada em "fontes", pelo índice) |
+  cta (chamada final).
+- Seções: "secao" com numero ('01'...), titulo curto e subtitulo nas cenas de interface (icones, hub, checklist, fluxo, painel, numero, colunas, celular, janela, fonte). Cenas seguidas da mesma seção repetem o mesmo número e título. capa, broll, contraste e cta ficam sem número.
+- Cores: tema escuro é o padrão; alterne com vinho; use claro 1 vez numa seção para dar respiro; vermelho no máximo 1 vez (fica forte).
+- Ícones: só nomes desta lista: ${ICONES_VIDEO.join(", ")}.
+- Números na tela só se estiverem na fala ou no material. Em fluxo/painel, sem dado real use rótulos ('Ok', 'Enviada', 'Na hora') em vez de inventar número.
+- Textos da tela resumem a fala (até 22 caracteres por linha; mensagens do celular até 60). Todos os trechos "inicio" e "entra" copiados EXATAMENTE da fala, em ordem.`;
+
+const REGRAS_VIDEO = (modo: "clone" | "narrado") => `Regras do vídeo ${modo === "clone" ? "de OPINIÃO com o CLONE do dono do perfil (ele aparece recortado no canto inferior direito, o fato comentado ocupa o fundo)" : "NARRADO (voz do dono, sem rosto; explicação animada com ilustrações de interface, B-roll e legenda viva)"}:
 - Formato Reels 9:16, 45 a 60 segundos. Fala em primeira pessoa, como o dono do perfil comentando o fato: gancho forte na primeira frase (até 12 palavras), o fato em uma ou duas frases, a opinião com argumento, o que isso muda para o público, e a chamada no fim.
 - Seja fiel à fonte: não invente número, data, nome de tribunal, número de processo ou detalhe que não esteja no material. Opinião é opinião: deixe claro o que é fato e o que é a sua leitura.
 - Comente decisões e matérias com responsabilidade (para advogados, siga o Provimento 205/2021 da OAB: informativo, sem promessa de resultado, sem captação).
 - Cenas: cada peça entra na palavra falada que ela ilustra. "inicio", "fim" e "entra" precisam ser trechos copiados EXATAMENTE da fala, na ordem em que aparecem.
-- Tipos de cena:
+${modo === "clone" ? `- Tipos de cena (só estes no clone):
   manchete (1 a 3 linhas grandes; a 1ª linha até 14 caracteres) | lista (enumeração falada) | numero (só número que a fala diz) | comparacao (barras) | tela_cheia (virada de ideia; no máximo 2 por vídeo) | destaque_fonte (aproxima e marca a manchete no print da fonte; use 1 vez, quando a fala cita a notícia ou a decisão) | prova_fonte (mostra o print de outra fonte listada em "fontes", pelo índice, enquanto a fala cita o dado dela) | mostrar_imagem (troca a imagem do fato pela imagem enviada de índice N; -1 volta ao print) | cta (chamada final).
 - Uma peça a cada 4 a 7 segundos; nunca duas peças de texto ao mesmo tempo; deixe trechos de 2 s ou mais sem peça para respirar.
-- Textos da tela resumem a fala (não copie frases longas), até 22 caracteres por linha.
+- Textos da tela resumem a fala (não copie frases longas), até 22 caracteres por linha.` : REGRAS_NARRADO}
 - Fatos e fontes (conferidos antes de gravar): cada número, data, nome, decisão ou fato verificável da fala entra em "fontes", com quem publicou e o link quando estiver no material. Prefira a fonte primária (a decisão, a lei, o órgão oficial, o estudo, o relatório) à matéria que repercute. Se um dado não está no material, na fonte ou no artigo, NÃO use na fala (e se listar, marque noMaterial=false).
-- Prova visual: quando a fala cita um dado de uma fonte com link que não é a fonte principal, use a cena prova_fonte com o índice dela em "fontes": o print daquela página aparece enquanto a frase é dita. A fonte principal continua com destaque_fonte.
+- Prova visual: quando a fala cita um dado de uma fonte com link que não é a fonte principal, use a cena prova_fonte com o índice dela em "fontes": o print daquela página aparece enquanto a frase é dita. A fonte principal continua com ${modo === "clone" ? "destaque_fonte" : "a cena fonte"}.
 - resumo: a resposta direta do vídeo em até 2 linhas, sem gancho nem emoji.
 - temaPolitico: marque restrito=true se o assunto for eleitoral ou partidário (eleições, candidatos, campanha, partidos, voto, político em exercício como personagem central). Lei aprovada, decisão de tribunal e política pública comentada de forma técnica não são restritas.${modo === "clone" ? `
 - Este vídeo usa o apresentador digital do dono do perfil: o rigor com fatos é total. Sem fonte, sem afirmação. Nunca imite outra pessoa nem atribua falas a terceiros que não estejam no material.` : ""}`;

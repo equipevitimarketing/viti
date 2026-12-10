@@ -10,6 +10,8 @@ import type { Integracoes } from '../lib/integracoes'
 const NOME_CENA: Record<string, string> = {
   manchete: 'Frase na tela', lista: 'Lista', numero: 'Número', comparacao: 'Comparação', tela_cheia: 'Tela cheia',
   destaque_fonte: 'Destaque da fonte', prova_fonte: 'Prova da fonte', mostrar_imagem: 'Imagem do fato', cta: 'Chamada',
+  capa: 'Abertura', icones: 'Grade de ícones', hub: 'Recursos ligados', checklist: 'Passo a passo', fluxo: 'Fluxo', painel: 'Painel',
+  colunas: 'Colunas', celular: 'Conversa no celular', janela: 'Tela do site', contraste: 'Virada', broll: 'Imagem de apoio', fonte: 'Print da fonte',
 }
 
 // Vídeo de opinião (com o apresentador) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
@@ -104,7 +106,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
             <div className="rotulo" style={{ marginTop: 16 }}>Cenas</div>
             <ul className="cenas-video">
               {roteiro.cenas.map((s: any, i: number) => (
-                <li key={i}><b>{NOME_CENA[s.tipo] ?? s.tipo}</b><span>“{s.inicio}”{s.linhas?.length ? ` · ${s.linhas.map((l: any) => l.texto).join(' / ')}` : ''}{s.numero ? ` · ${s.numero}` : ''}</span></li>
+                <li key={i}><b>{NOME_CENA[s.tipo] ?? s.tipo}</b><span>“{s.inicio}”{s.linhas?.length ? ` · ${s.linhas.map((l: any) => l.texto).filter(Boolean).join(' / ')}` : s.itens?.length ? ` · ${s.itens.map((l: any) => l.texto).filter(Boolean).join(' / ')}` : ''}{s.numero ? ` · ${s.numero}` : ''}</span></li>
               ))}
             </ul>
             {!!r?.avisos?.length && <ul className="avisos-video">{r.avisos.map((a) => <li key={a}>{a}</li>)}</ul>}
