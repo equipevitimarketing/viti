@@ -793,3 +793,17 @@ body { background: var(--casca); background-attachment: fixed; }
   .logo-conta { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .lateral, .grupo-seta { transition: none; } }
+
+/* Publicação segura do vídeo */
+.publicacao-segura { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--linha); }
+.publicacao-segura .descricao-rede { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 8px; }
+.publicacao-segura .descricao-rede pre { white-space: pre-wrap; font-family: inherit; font-size: 13px; color: var(--texto-2); margin: 0 0 8px; }
+.fontes-video { font-size: 13px; color: var(--texto-2); margin: 10px 0 0; padding-left: 18px; }
+.fontes-video a { color: inherit; }
+.checklist-video .grupo { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--texto-2); margin: 10px 0 4px; }
+.checklist-video ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.checklist-video li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; font-size: 13px; color: var(--texto-2); }
+.checklist-video li b { display: block; color: var(--texto); font-weight: 600; }
+.checklist-video li .marca { font-weight: 700; }
+.checklist-video li.ok .marca { color: var(--ok, #2e9e5b); }
+.checklist-video li.manual .marca, .checklist-video li.pendente .marca { color: var(--aviso); }

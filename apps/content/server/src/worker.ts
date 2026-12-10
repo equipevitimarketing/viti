@@ -11,6 +11,7 @@ import { filaVideo } from "./lib/fila.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { condicaoTarefa, enfileirarPeca, novaTarefa, tarefaValida } from "./lib/interromper.js";
 import { lerFonte } from "./video/lerFonte.js";
+import { conferirRoteiro, erroPolitico, erroSemRespaldo, pedidoCorrecao, usaApresentador } from "./video/transparencia.js";
 import { IMAGENS } from "./lib/marca.js";
 import { anexosParaGeracao, blocosDosMateriais, marcaParaGeracao, pastaProducao } from "./lib/marca.js";
 import { baixarFoto, chaveCapa, encontrarFotoCapa, planoCapa, type PedidoCapa } from "./lib/bancoImagens.js";
@@ -210,7 +211,22 @@ async function rodarRoteiroVideo(pecaId: string, tarefa?: string) {
   const anterior = (peca.conteudo as { roteiro?: unknown } | null)?.roteiro;
   const anexos = await anexosParaGeracao(p.id, p.instrucoes, peca.id);
   const pedido = pedidoVideo(modo, cliente, p, p.estrategia as Estrategia, fonte, imagens, textoArtigo, anterior, (peca.ajustes as Ajuste[] | null) ?? [], peca.refazer);
-  const roteiro = await gerarEstruturado(RoteiroVideo, comAnexos(anexos.blocos, pedido), await modeloPara(p.empresaId, "video"));
+  const modelo = await modeloPara(p.empresaId, "video");
+  let roteiro = await gerarEstruturado(RoteiroVideo, comAnexos(anexos.blocos, pedido), modelo);
+  // Com o apresentador digital: fatos conferidos e tema político barrado ANTES de gravar (transparencia.ts).
+  if (usaApresentador(modo)) {
+    const opcoes = { tema: p.tema, fonteUrl: fonte?.url ?? null, fonteTitulo: fonte?.titulo ?? null };
+    let conf = conferirRoteiro(roteiro, opcoes);
+    if (conf.politico) throw new Error(erroPolitico(conf.politico));
+    if (conf.semRespaldo.length) {
+      // uma nova tentativa, tirando o que não tem respaldo; se continuar, para antes de gravar
+      if (!(await tarefaValida(peca.id, tarefa))) return;
+      roteiro = await gerarEstruturado(RoteiroVideo, comAnexos(anexos.blocos, pedido + pedidoCorrecao(conf)), modelo);
+      conf = conferirRoteiro(roteiro, opcoes);
+      if (conf.politico) throw new Error(erroPolitico(conf.politico));
+      if (conf.semRespaldo.length) throw new Error(erroSemRespaldo(conf));
+    }
+  }
   // A montagem segue com o mesmo código: interromper agora também para a montagem.
   const codigo = tarefa ?? novaTarefa();
   const gravou = await db.peca.updateMany({ where: condicaoTarefa(peca.id, tarefa), data: { tarefa: codigo, conteudo: { modo, roteiro, render: { status: "na_fila", etapa: "Na fila da montagem" } } } });

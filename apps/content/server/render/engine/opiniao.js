@@ -103,6 +103,13 @@
       novaVisao(`<div class="manchete-card"><div class="mc-veic">${esc(f.veiculo || "Notícia")}</div><div class="mc-tit">${esc(f.titulo || P.titulo || "")}</div>${f.data ? `<div class="mc-data">${esc(f.data)}</div>` : ""}</div>`);
     }
     (P.imagens || []).forEach((im) => novaVisao(`<img class="jn-capa" src="${im.src}">`));
+    // prova visual: print de outra fonte citada (cena prova_fonte), centrado no título da página
+    const provas = {};
+    (P.provas || []).forEach((pv) => {
+      const y = pv.foco ? Math.max(0, Math.min(100, ((pv.foco[1] + pv.foco[3] / 2) / pv.h) * 100)) : 0;
+      provas[pv.fonte] = { visao: visoes.length, credito: pv.credito };
+      novaVisao(`<img class="jn-capa" src="${pv.src}" style="object-position:50% ${y.toFixed(1)}%">`);
+    });
     if (clone) janela.appendChild($(`<div class="escurecer"></div>`));
 
     // entrada do fato
@@ -126,8 +133,9 @@
 
     // crédito da fonte (sempre que o fato aparece)
     const f = P.fonte || {};
+    let cred = null;
     if (f.veiculo) {
-      const cred = $(`<div class="credito"><b>Fonte</b>${esc(f.veiculo)}${f.data ? ` · ${esc(f.data)}` : ""}</div>`);
+      cred = $(`<div class="credito"><b>Fonte</b>${esc(f.veiculo)}${f.data ? ` · ${esc(f.data)}` : ""}</div>`);
       fundo.appendChild(cred);
       V.tl.fromTo(cred, { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 0.4, ease: "power2.out" }, clone ? 0.4 : 0.9);
     }
@@ -210,8 +218,21 @@
       } else if (c.tipo === "destaque_fonte") {
         if (foco && P.print.foco) { foco.em(t0, P.print.foco, clone ? 1.5 : 1.8); foco.volta(Math.max(t0 + 1.4, t1 - 0.6)); }
         else { avisos.push("destaque da fonte sem print com manchete: só a moldura pisca"); V.tl.fromTo(janela, { scale: 1 }, { scale: 1.03, duration: 0.25, yoyo: true, repeat: 1 }, t0); }
+      } else if (c.tipo === "prova_fonte") {
+        const pv = provas[c.fonte];
+        if (!pv) { avisos.push(`prova da fonte ${c.fonte} sem print: cena ignorada`); continue; }
+        const antes = visaoAtual;
+        mostrar(pv.visao, t0);
+        mostrar(antes, t1);
+        // crédito da fonte citada enquanto o print aparece
+        const cp = $(`<div class="credito"><b>Fonte</b>${esc(String(pv.credito || "").slice(0, 48))}</div>`);
+        fundo.appendChild(cp);
+        V.tl.set(cp, { autoAlpha: 0 }, 0);
+        V.tl.fromTo(cp, { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: 0.35, ease: "power2.out" }, t0 + 0.1);
+        V.tl.to(cp, { autoAlpha: 0, duration: 0.3 }, t1);
+        if (cred) { V.tl.to(cred, { autoAlpha: 0, duration: 0.2 }, t0); V.tl.to(cred, { autoAlpha: 1, duration: 0.3 }, t1 + 0.1); }
       } else if (c.tipo === "mostrar_imagem") {
-        mostrar(Math.max(0, Math.min(visoes.length - 1, (c.imagem ?? -1) + 1)), t0);
+        mostrar(Math.max(0, Math.min((P.imagens || []).length, (c.imagem ?? -1) + 1)), t0);
       } else if (c.tipo === "cta") {
         const L = linhasDe(c, t0).slice(0, 2);
         if (L.length) V.cta(L.map((l) => ({ html: destacar(l.texto, c.destaque), t: l.t })), t0, t1);

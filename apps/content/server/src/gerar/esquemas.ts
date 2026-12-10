@@ -81,7 +81,7 @@ export type GuiaMarca = z.infer<typeof GuiaMarca>;
 // Vídeo de opinião (clone do dono no canto) ou narrado (print da notícia fixado): roteiro + plano de cenas.
 // As cenas apontam trechos EXATOS da fala; o motor encontra o tempo de cada palavra na voz gerada.
 export const CenaVideo = z.object({
-  tipo: z.enum(["manchete", "lista", "numero", "comparacao", "tela_cheia", "destaque_fonte", "mostrar_imagem", "cta"]),
+  tipo: z.enum(["manchete", "lista", "numero", "comparacao", "tela_cheia", "destaque_fonte", "prova_fonte", "mostrar_imagem", "cta"]),
   inicio: z.string().describe("Trecho EXATO da fala (2 a 5 palavras seguidas, copiadas da fala) onde a peça entra"),
   fim: z.string().describe("Trecho EXATO da fala (2 a 5 palavras) em cujo final a peça sai"),
   linhas: z.array(z.object({
@@ -94,9 +94,24 @@ export const CenaVideo = z.object({
   barras: z.array(z.object({ rotulo: z.string(), valor: z.number().describe("0 a 100"), vermelho: z.boolean(), entra: z.string() })).describe("Só em comparacao: 2 ou 3 barras; vazio nos outros"),
   tema: z.enum(["escuro", "claro", "vermelho"]).describe("Só em tela_cheia; escuro é o padrão"),
   imagem: z.number().describe("Só em mostrar_imagem: índice da imagem enviada (0, 1...) ou -1 para voltar ao print da fonte"),
+  fonte: z.number().describe("Só em prova_fonte: índice (0, 1...) da fonte em 'fontes' cujo print aparece enquanto a fala cita aquele dado; -1 nos outros tipos"),
+});
+// Cada fato da fala com a fonte que o comprova (conferido antes de gravar).
+export const FonteFato = z.object({
+  afirmacao: z.string().describe("Trecho da fala com número, data, nome, decisão ou fato verificável"),
+  fonte: z.string().describe("Quem publicou: órgão, tribunal, estudo, relatório oficial ou veículo (ex. 'STJ, REsp 1.234.567', 'IBGE, PNAD 2025'); vazio se não houver"),
+  url: z.string().describe("Link da fonte se estiver no material; vazio se não houver"),
+  primaria: z.boolean().describe("true se a fonte é a origem do dado (decisão, lei, órgão oficial, estudo, relatório); false se é repercussão (blog, post, matéria que cita outra)"),
+  noMaterial: z.boolean().describe("true só se a informação está no material, na fonte ou no artigo desta produção; false se veio de memória ou suposição"),
 });
 export const RoteiroVideo = z.object({
   titulo: z.string().describe("Título interno do vídeo"),
+  resumo: z.string().describe("Resposta direta do vídeo em até 2 linhas (até 220 caracteres), para abrir a descrição no YouTube e no TikTok"),
+  fontes: z.array(FonteFato).describe("Todos os números, datas, nomes e fatos verificáveis da fala, cada um com a fonte; vazio se a fala for só opinião"),
+  temaPolitico: z.object({
+    restrito: z.boolean().describe("true se o assunto é eleitoral ou partidário: eleições, candidatos, campanhas, partidos, voto, ou político em exercício como personagem central da opinião"),
+    motivo: z.string().describe("Por que é restrito, em poucas palavras; vazio se não for"),
+  }),
   fala: z.string().describe("Texto falado completo, em português do Brasil, 110 a 160 palavras (45 a 60 segundos), frases curtas, sem emojis, sem hashtags, números escritos como se falam quando forem ditos (ex. 'setenta por cento')"),
   kicker: z.string().describe("Faixa vermelha do gancho, até 3 palavras, ex. 'DECISÃO DO STJ'"),
   palavrasChave: z.array(z.string()).describe("3 a 6 palavras da fala que ficam em vermelho na legenda"),

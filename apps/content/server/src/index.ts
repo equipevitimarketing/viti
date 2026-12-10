@@ -23,7 +23,10 @@ import { MODELO } from "./gerar/claude.js";
 import { pipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
 import type { Ajuste } from "./gerar/pedidos.js";
-import type { GuiaMarca } from "./gerar/esquemas.js";
+import type { GuiaMarca, RoteiroVideo } from "./gerar/esquemas.js";
+import { AVISO_AVATAR, ROTULO_MANUAL, termosEleitorais, descricaoDoVideo, fontesDoVideo, usaApresentador, videoObject, type RedeVideo } from "./video/transparencia.js";
+import { autorEscolhido, type Autoria, type OpcoesSite } from "./lib/autoria.js";
+type FonteProducao = { url?: string; veiculo?: string; titulo?: string } | null;
 import { db } from "./lib/db.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { EM_ANDAMENTO, enfileirarPeca, interromperPeca, novaTarefa, retrato } from "./lib/interromper.js";
@@ -125,7 +128,7 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
   const atraso = quando ? Math.max(0, quando.getTime() - Date.now()) : 0;
   const { empresaId: _, agendadaPara: __, aguardarAnexos, fonte, videoModo, formatoCarrossel, ...respostas } = dados;
   const temVideo = pecas.some((p) => p.tipo === "video");
-  const modoVideo = temVideo ? await decidirVideoModo(empresaId, empresa.linhaEditorial, videoModo, fonte) : null;
+  const modoVideo = temVideo ? await decidirVideoModo(empresaId, empresa.linhaEditorial, videoModo, fonte, respostas.tema) : null;
   const producao = await db.producao.create({
     data: {
       ...respostas,
@@ -146,7 +149,7 @@ app.post("/api/producoes", { preHandler: exigeLogin }, async (req, rep) => {
 // Formato do Reels: escolha da produção > padrão do cliente > automático.
 // Automático: opinião sobre um fato (link ou manchete) usa o clone; nos outros, reveza clone e narrado.
 // Sem clone configurado vai narrado; sem voz do HeyGen, fica para o cliente gravar e enviar.
-async function decidirVideoModo(empresaId: string, linha: unknown, escolha: string | undefined, fonte: { url?: string; titulo?: string } | undefined): Promise<"clone" | "narrado" | null> {
+async function decidirVideoModo(empresaId: string, linha: unknown, escolha: string | undefined, fonte: { url?: string; titulo?: string } | undefined, tema = ""): Promise<"clone" | "narrado" | null> {
   const padrao = (linha as { reels?: { modo?: string } } | null)?.reels?.modo;
   const modo = escolha && escolha !== "automatico" ? escolha : padrao && padrao !== "automatico" ? padrao : "automatico";
   if (modo === "gravado") return null;
@@ -155,6 +158,8 @@ async function decidirVideoModo(empresaId: string, linha: unknown, escolha: stri
   if (!cfg?.heygenVozId || !(await credencialDaEmpresa(empresaId, cfg)).chave) return null;
   if (!cfg.heygenAvatarId) return "narrado";
   if (modo === "clone" || modo === "narrado") return modo;
+  // Tema eleitoral: o automático não usa o apresentador digital (as redes restringem).
+  if (termosEleitorais(tema, fonte?.titulo).length) return "narrado";
   if (fonte?.url || fonte?.titulo) return "clone";
   const ultimo = await db.producao.findFirst({ where: { empresaId, videoModo: { not: null } }, orderBy: { criadoEm: "desc" }, select: { videoModo: true } });
   return ultimo?.videoModo === "clone" ? "narrado" : "clone";
@@ -794,6 +799,99 @@ app.get("/api/pecas/:id/video/capa", { preHandler: exigeLogin }, async (req, rep
   return rep.type("image/jpeg").send(createReadStream(caminho));
 });
 
+// Legenda SRT e transcrição do vídeo (texto exato do roteiro), para subir nas redes e no site.
+for (const [rota, nome, tipo, sufixo] of [["legenda.srt", "legenda.srt", "application/x-subrip; charset=utf-8", "legenda.srt"], ["transcricao.txt", "transcricao.txt", "text/plain; charset=utf-8", "transcricao.txt"]] as const) {
+  app.get(`/api/pecas/:id/video/${rota}`, { preHandler: exigeLogin }, async (req, rep) => {
+    const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+    if (!peca || peca.tipo !== "video") return rep.code(404).send({ erro: "Vídeo não encontrado" });
+    const caminho = arquivoDoVideo(peca, nome);
+    if (!existsSync(caminho)) return rep.code(404).send({ erro: "Monte o vídeo de novo para gerar este arquivo" });
+    const base = (peca.producao.titulo || "video").normalize("NFD").replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-").toLowerCase().slice(0, 60) || "video";
+    return rep.type(tipo).header("Content-Disposition", `attachment; filename="${base}-${sufixo}"`).send(await readFile(caminho));
+  });
+}
+
+// Publicação segura: descrição pronta por rede (resumo, fontes, aviso), arquivos de legenda, marcação VideoObject
+// e, só para a equipe, a lista de conferência com os rótulos de cada rede.
+app.get("/api/pecas/:id/publicacao-segura", { preHandler: exigeLogin }, async (req, rep) => {
+  const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
+  if (!peca || peca.tipo !== "video") return rep.code(404).send({ erro: "Vídeo não encontrado" });
+  const c = peca.conteudo as { modo?: string; roteiro?: Partial<RoteiroVideo>; render?: { status?: string; duracao?: number } } | null;
+  const roteiro = c?.roteiro ?? null;
+  const apresentador = usaApresentador(c?.modo);
+  const fontes = fontesDoVideo(roteiro, peca.producao.fonte as FonteProducao);
+  const formatos = (peca.producao.formatos ?? {}) as Formatos;
+  const redes: RedeVideo[] = [];
+  if (formatos.instagram?.includes("reels")) redes.push("instagram", "facebook");
+  if (formatos.youtube?.includes("shorts")) redes.push("youtube");
+  if (formatos.tiktok?.includes("video")) redes.push("tiktok");
+  const legendas = await db.peca.findMany({ where: { producaoId: peca.producaoId, tipo: "legenda" } });
+  const legendaDe = (rede: RedeVideo) => legendas.find((l) => l.rede === (rede === "facebook" ? "instagram" : rede))?.conteudo as { titulo?: string; texto?: string; hashtags?: string[] } | null;
+  const descricoes = Object.fromEntries(redes.map((rede) => {
+    const l = legendaDe(rede);
+    return [rede, { titulo: rede === "youtube" ? l?.titulo ?? null : null, texto: descricaoDoVideo({ rede, texto: l?.texto ?? "", hashtags: l?.hashtags, resumo: roteiro?.resumo, fontes, apresentador }) }];
+  }));
+  const temSrt = existsSync(arquivoDoVideo(peca, "legenda.srt"));
+  const temTranscricao = existsSync(arquivoDoVideo(peca, "transcricao.txt"));
+
+  // VideoObject: autor real cadastrado no site (Integrações > Site) e o vídeo publicado.
+  const site = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId: peca.producao.empresaId, rede: "site" } } });
+  const autor = autorEscolhido((site?.dados as { autoria?: Autoria } | null)?.autoria, (peca.producao.opcoesSite as OpcoesSite | null)?.autorId);
+  const empresa = await coreDb.empresa.findUnique({ where: { id: peca.producao.empresaId } });
+  const pubs = await db.publicacao.findMany({ where: { pecaId: peca.id, status: "publicada" }, orderBy: { criadoEm: "asc" } });
+  const publicada = pubs[0] ?? null;
+  const schema = publicada && roteiro?.fala && c?.render?.status === "pronto"
+    ? videoObject({
+        nome: peca.producao.titulo || roteiro.titulo || "Vídeo", descricao: roteiro.resumo || peca.producao.titulo,
+        capaUrl: String((publicada.imagens as string[] | null)?.[0] ?? "").replace(/video\.mp4$/, "capa.jpg"),
+        videoUrl: (publicada.imagens as string[] | null)?.[0] ?? publicada.link ?? "", duracao: c.render.duracao ?? 60, publicadoEm: publicada.criadoEm,
+        autor: autor ? { nome: autor.nome, cargo: autor.cargo || null, url: autor.perfilUrl } : null,
+        empresa: { nome: empresa?.nome ?? "", site: site?.perfil ? (site.perfil.startsWith("http") ? site.perfil : `https://${site.perfil}`) : null },
+        transcricao: roteiro.fala,
+      })
+    : null;
+
+  const resposta: Record<string, unknown> = {
+    apresentador, redes, descricoes, fontes, arquivos: { srt: temSrt, transcricao: temTranscricao },
+    schema: schema ? `<script type="application/ld+json">\n${JSON.stringify(schema, null, 2)}\n</script>` : null,
+    autor: autor?.nome ?? null,
+  };
+  if (!sessaoDaEquipe(req.user as { papel?: string })) return resposta;
+
+  // Lista de conferência (só equipe): o que a plataforma já garantiu e o que ainda é manual em cada rede.
+  type Item = { item: string; estado: "ok" | "manual" | "pendente" | "nao_se_aplica"; detalhe: string };
+  const cenas = roteiro?.cenas ?? [];
+  const provas = cenas.filter((x) => x.tipo === "destaque_fonte" || x.tipo === "prova_fonte").length;
+  const fatos = roteiro?.fontes ?? [];
+  const rotuloDe = (rede: RedeVideo): Item => {
+    const nome = { instagram: "Instagram / Reels: Informações de IA", facebook: "Facebook: rótulo de IA", youtube: "YouTube: conteúdo alterado ou sintético", tiktok: "TikTok: conteúdo gerado por IA" }[rede];
+    if (!apresentador) return { item: nome, estado: "nao_se_aplica", detalhe: "Vídeo sem o apresentador digital." };
+    const pub = pubs.find((x) => x.rede === rede);
+    const rot = (pub?.etapas as { rotuloIA?: string } | null)?.rotuloIA;
+    if (rede === "instagram" && !pub) return { item: nome, estado: "ok", detalhe: "Vai marcado automaticamente ao publicar por aqui. Publicando pelo app: " + ROTULO_MANUAL.instagram };
+    if (rot === "aplicado") return { item: nome, estado: "ok", detalhe: "Pedido pela API na publicação. Confira no post." };
+    return { item: nome, estado: "manual", detalhe: ROTULO_MANUAL[rede] };
+  };
+  const grupos: { grupo: string; itens: Item[] }[] = [
+    { grupo: "1. Roteiro e transparência", itens: [
+      { item: "Fatos e fontes primárias conferidos antes de gravar", estado: !roteiro ? "pendente" : fatos.every((f) => f.noMaterial && f.fonte) ? "ok" : "pendente",
+        detalhe: fatos.length ? `${fatos.length} ${fatos.length === 1 ? "fato conferido" : "fatos conferidos"}${fatos.some((f) => !f.primaria) ? "; há fonte que não é a origem do dado" : ""}.` : "A fala não traz dado verificável." },
+      { item: "Prova visual das fontes na edição", estado: provas ? "ok" : fontes.length ? "pendente" : "nao_se_aplica", detalhe: provas ? `${provas} ${provas === 1 ? "cena mostra" : "cenas mostram"} o print da fonte.` : fontes.length ? "Nenhuma cena mostra o print da fonte: peça ajuste." : "Sem fonte com link." },
+      { item: "Aviso de transparência na descrição", estado: apresentador ? "ok" : "nao_se_aplica", detalhe: apresentador ? `Entra sozinho em toda descrição: "${AVISO_AVATAR}."` : "Vídeo sem o apresentador digital." },
+    ] },
+    { grupo: "2. Rotulagem nas plataformas", itens: [
+      ...redes.map(rotuloDe),
+      { item: "Sem tema eleitoral ou político restrito", estado: apresentador ? "ok" : "nao_se_aplica", detalhe: apresentador ? "Conferido no roteiro; tema restrito para antes de gravar." : "Vídeo sem o apresentador digital." },
+    ] },
+    { grupo: "3. SEO, GEO e estrutura de fontes", itens: [
+      { item: "Legenda revisada (SRT) e transcrição", estado: temSrt && temTranscricao ? "ok" : "pendente", detalhe: temSrt ? "Geradas do texto exato do roteiro. No YouTube, suba o SRT em Legendas." : "Monte o vídeo de novo para gerar os arquivos." },
+      { item: "Descrição com resumo em 2 linhas e lista de fontes", estado: roteiro?.resumo ? "ok" : "pendente", detalhe: `${fontes.length} ${fontes.length === 1 ? "fonte listada" : "fontes listadas"} na descrição.` },
+      { item: "Autor real no VideoObject (site)", estado: autor ? (schema ? "ok" : "pendente") : "pendente", detalhe: autor ? (schema ? `Criador: ${autor.nome}. Cole o código no artigo onde o vídeo entrar.` : `Criador: ${autor.nome}. O código sai depois da primeira publicação.`) : "Cadastre o autor em Integrações > Site para o vídeo levar o nome real." },
+    ] },
+  ];
+  return { ...resposta, checklist: grupos };
+});
+
 // Monta de novo a mesma versão do roteiro (ex.: depois de instalar a chave do HeyGen ou trocar o clone).
 app.post("/api/pecas/:id/remontar", { preHandler: exigeLogin }, async (req, rep) => {
   const peca = await pecaDoPedido(req, (req.params as { id: string }).id);
@@ -823,7 +921,10 @@ app.post("/api/pecas/:id/publicar-video", { preHandler: exigeLogin }, async (req
   const legenda = await db.peca.findFirst({ where: { producaoId: peca.producaoId, tipo: "legenda", rede: "instagram" } });
   if (legenda && !["aprovada", "publicada"].includes(legenda.status)) return rep.code(409).send({ erro: "Aprove a legenda do Instagram antes de publicar" });
   const lc = legenda?.conteudo as { texto?: string; hashtags?: string[] } | null;
-  const texto = [lc?.texto ?? "", (lc?.hashtags ?? []).map((h) => `#${h}`).join(" ")].filter(Boolean).join("\n\n");
+  // Descrição com a lista de fontes e, no vídeo com o apresentador digital, o aviso de transparência (transparencia.ts).
+  const cv = peca.conteudo as { modo?: string; roteiro?: Partial<RoteiroVideo> } | null;
+  const apresentador = usaApresentador(cv?.modo);
+  const texto = descricaoDoVideo({ rede, texto: lc?.texto ?? "", hashtags: lc?.hashtags, resumo: cv?.roteiro?.resumo, fontes: fontesDoVideo(cv?.roteiro, peca.producao.fonte as FonteProducao), apresentador });
 
   const pasta = randomUUID();
   await mkdir(path.join(PASTA_PUBLICA, pasta), { recursive: true });
@@ -835,14 +936,15 @@ app.post("/api/pecas/:id/publicar-video", { preHandler: exigeLogin }, async (req
   try {
     const pg = await credencialMeta(peca.producao.empresaId, rede);
     const r = rede === "instagram"
-      ? await publicarReelInstagram(pg.igId!, pg.token, `${base}/video.mp4`, texto, temCapa ? `${base}/capa.jpg` : undefined, pg.via)
-      : await publicarVideoFacebook(pg.id, pg.token, `${base}/video.mp4`, texto);
-    await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link } });
+      ? await publicarReelInstagram(pg.igId!, pg.token, `${base}/video.mp4`, texto, temCapa ? `${base}/capa.jpg` : undefined, pg.via, apresentador)
+      : { ...(await publicarVideoFacebook(pg.id, pg.token, `${base}/video.mp4`, texto)), rotulo: apresentador ? "manual" as const : null };
+    await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", externoId: r.id, link: r.link, ...(r.rotulo ? { etapas: { rotuloIA: r.rotulo } } : {}) } });
     await db.peca.update({ where: { id: peca.id }, data: { status: "publicada" } });
     if (legenda && rede === "instagram") await db.peca.update({ where: { id: legenda.id }, data: { status: "publicada" } });
     await atualizarStatusProducao(peca.producaoId);
-    req.log.info({ pecaId: peca.id, rede, externoId: r.id }, "vídeo publicado");
-    return { ok: true, link: r.link };
+    req.log.info({ pecaId: peca.id, rede, externoId: r.id, rotulo: r.rotulo }, "vídeo publicado");
+    // rótulo de IA que a rede não aceitou pela API: a equipe marca no app (o cliente não vê este aviso)
+    return { ok: true, link: r.link, ...(r.rotulo === "manual" ? { aviso: `Rótulo de IA pendente: ${ROTULO_MANUAL[rede]}` } : {}) };
   } catch (e) {
     const erro = (e as Error).message;
     await db.publicacao.update({ where: { id: pub.id }, data: { status: "erro", erro } });

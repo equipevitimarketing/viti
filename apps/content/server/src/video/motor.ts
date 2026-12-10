@@ -24,6 +24,8 @@ export type Plano = {
   fonte: { veiculo: string; titulo: string; data: string } | null;
   print: { src: string; w: number; h: number; foco: [number, number, number, number] | null } | null;
   imagens: { src: string }[];
+  // Prints de outras fontes citadas (cena prova_fonte, pelo índice da fonte no roteiro).
+  provas?: { fonte: number; src: string; w: number; h: number; foco: [number, number, number, number] | null; credito: string }[];
   cenas: unknown[];
   marca: { nome: string; handle: string; logo: string | null; viti: boolean; fraseFinal: string; destaqueFinal: string; cores?: { destaque: string | null; escuro: string | null; claro: string | null } };
 };

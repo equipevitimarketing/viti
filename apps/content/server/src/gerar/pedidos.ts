@@ -258,9 +258,14 @@ const REGRAS_VIDEO = (modo: "clone" | "narrado") => `Regras do vídeo ${modo ===
 - Comente decisões e matérias com responsabilidade (para advogados, siga o Provimento 205/2021 da OAB: informativo, sem promessa de resultado, sem captação).
 - Cenas: cada peça entra na palavra falada que ela ilustra. "inicio", "fim" e "entra" precisam ser trechos copiados EXATAMENTE da fala, na ordem em que aparecem.
 - Tipos de cena:
-  manchete (1 a 3 linhas grandes; a 1ª linha até 14 caracteres) | lista (enumeração falada) | numero (só número que a fala diz) | comparacao (barras) | tela_cheia (virada de ideia; no máximo 2 por vídeo) | destaque_fonte (aproxima e marca a manchete no print da fonte; use 1 vez, quando a fala cita a notícia ou a decisão) | mostrar_imagem (troca a imagem do fato pela imagem enviada de índice N; -1 volta ao print) | cta (chamada final).
+  manchete (1 a 3 linhas grandes; a 1ª linha até 14 caracteres) | lista (enumeração falada) | numero (só número que a fala diz) | comparacao (barras) | tela_cheia (virada de ideia; no máximo 2 por vídeo) | destaque_fonte (aproxima e marca a manchete no print da fonte; use 1 vez, quando a fala cita a notícia ou a decisão) | prova_fonte (mostra o print de outra fonte listada em "fontes", pelo índice, enquanto a fala cita o dado dela) | mostrar_imagem (troca a imagem do fato pela imagem enviada de índice N; -1 volta ao print) | cta (chamada final).
 - Uma peça a cada 4 a 7 segundos; nunca duas peças de texto ao mesmo tempo; deixe trechos de 2 s ou mais sem peça para respirar.
-- Textos da tela resumem a fala (não copie frases longas), até 22 caracteres por linha.`;
+- Textos da tela resumem a fala (não copie frases longas), até 22 caracteres por linha.
+- Fatos e fontes (conferidos antes de gravar): cada número, data, nome, decisão ou fato verificável da fala entra em "fontes", com quem publicou e o link quando estiver no material. Prefira a fonte primária (a decisão, a lei, o órgão oficial, o estudo, o relatório) à matéria que repercute. Se um dado não está no material, na fonte ou no artigo, NÃO use na fala (e se listar, marque noMaterial=false).
+- Prova visual: quando a fala cita um dado de uma fonte com link que não é a fonte principal, use a cena prova_fonte com o índice dela em "fontes": o print daquela página aparece enquanto a frase é dita. A fonte principal continua com destaque_fonte.
+- resumo: a resposta direta do vídeo em até 2 linhas, sem gancho nem emoji.
+- temaPolitico: marque restrito=true se o assunto for eleitoral ou partidário (eleições, candidatos, campanha, partidos, voto, político em exercício como personagem central). Lei aprovada, decisão de tribunal e política pública comentada de forma técnica não são restritas.${modo === "clone" ? `
+- Este vídeo usa o apresentador digital do dono do perfil: o rigor com fatos é total. Sem fonte, sem afirmação. Nunca imite outra pessoa nem atribua falas a terceiros que não estejam no material.` : ""}`;
 
 export const pedidoVideo = (
   modo: "clone" | "narrado", c: Cliente, r: Respostas, e: Estrategia, fonte: FonteOpiniao | null, imagens: string[], artigo: string | null,
