@@ -2,10 +2,8 @@ import { useState } from 'react'
 import { api, NOME_STATUS, type Peca } from '../api'
 import { CampoTexto } from './Microfone'
 import { confirmar } from './Confirmar'
-import ConviteIntegracao from './ConviteIntegracao'
 import BotaoInterromper from './Interromper'
 import PublicacaoSegura from './PublicacaoSegura'
-import type { Integracoes } from '../lib/integracoes'
 
 const NOME_CENA: Record<string, string> = {
   manchete: 'Frase na tela', lista: 'Lista', numero: 'Número', comparacao: 'Comparação', tela_cheia: 'Tela cheia',
@@ -14,9 +12,10 @@ const NOME_CENA: Record<string, string> = {
   colunas: 'Colunas', celular: 'Conversa no celular', janela: 'Tela do site', contraste: 'Virada', broll: 'Imagem de apoio', fonte: 'Print da fonte',
 }
 
-// Vídeo de opinião (com o apresentador) ou narrado: roteiro, andamento da montagem, prévia, download, aprovação e publicação.
-export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovada, integ, comConfig = false, empresaId }: {
-  peca: Peca; podeAprovar: boolean; aoMudar: () => void; legendaAprovada: boolean; integ?: Integracoes | null; comConfig?: boolean; empresaId?: string
+// Vídeo de opinião (com o apresentador) ou narrado: roteiro, andamento da montagem, prévia, download e aprovação.
+// A publicação fica no cartão de cada rede, em Publicação (Publicacao.tsx).
+export default function CartaoVideo({ peca, podeAprovar, aoMudar }: {
+  peca: Peca; podeAprovar: boolean; aoMudar: () => void
 }) {
   const [painel, setPainel] = useState<'ajuste' | 'refazer' | null>(null)
   const [pedido, setPedido] = useState('')
@@ -32,18 +31,10 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
 
   const acao = async (url: string, corpo?: unknown) => {
     setOcupado(true); setMsg('')
-    try { const x = await api<{ link?: string; aviso?: string }>(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); if (x?.link) setMsg(`Publicado: ${x.link}${x.aviso ? `. ${x.aviso}` : ''}`); aoMudar() }
+    try { await api(url, { metodo: 'POST', corpo }); setPainel(null); setPedido(''); aoMudar() }
     catch (e: any) { setMsg(e.message) }
     finally { setOcupado(false) }
   }
-  const publicar = async (rede: 'instagram' | 'facebook') => {
-    const ok = await confirmar({
-      eyebrow: 'Publicação', titulo: rede === 'instagram' ? 'Publicar o Reels no Instagram?' : 'Publicar o vídeo no Facebook?', botao: 'Publicar agora',
-      topicos: [rede === 'instagram' ? 'O vídeo sai como Reels no perfil conectado, com a legenda aprovada.' : 'O vídeo sai na Página conectada, com a legenda aprovada.', <><strong>Fica público na hora.</strong> Depois de publicado, só dá para apagar direto na rede.</>],
-    })
-    if (ok) acao(`/api/pecas/${peca.id}/publicar-video`, { rede })
-  }
-
   const titulo = c?.modo === 'clone' ? 'Vídeo de opinião' : c?.modo === 'narrado' ? 'Vídeo narrado' : 'Vídeo'
 
   return (
@@ -85,19 +76,7 @@ export default function CartaoVideo({ peca, podeAprovar, aoMudar, legendaAprovad
                   </div>
                 </div>}
             {pronto && <p className="sub" style={{ fontSize: 13, marginTop: 8 }}>{r!.duracao} s · 1080x1920 · legenda palavra por palavra</p>}
-            {pronto && podeAprovar && (peca.status === 'aprovada' || peca.status === 'publicada') && (() => {
-              // Só aparece publicar onde a empresa já conectou; o resto vira um convite discreto.
-              const pode = integ?.libera.publicar ?? {}
-              const faltam = (['instagram', 'facebook'] as const).filter((r) => !pode[r])
-              return <>
-                {(pode.instagram || pode.facebook) && <div className="acoes" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-                  {pode.instagram && <button className="btn primario pequeno" disabled={ocupado || !legendaAprovada} title={legendaAprovada ? '' : 'Aprove a legenda do Instagram antes'} onClick={() => publicar('instagram')}>Publicar Reels no Instagram</button>}
-                  {pode.facebook && <button className="btn pequeno" disabled={ocupado || !legendaAprovada} onClick={() => publicar('facebook')}>Publicar no Facebook</button>}
-                </div>}
-                {integ && <div style={{ marginTop: 10 }}><ConviteIntegracao ids={faltam} empresaId={empresaId} comLink={comConfig}
-                  texto={faltam.length === 2 ? 'Conecte Instagram ou Facebook para publicar este vídeo direto daqui.' : `Conecte o ${faltam[0] === 'instagram' ? 'Instagram' : 'Facebook'} para publicar lá também.`} /></div>}
-              </>
-            })()}
+            {pronto && podeAprovar && (peca.status === 'aprovada' || peca.status === 'publicada') && <p className="sub" style={{ fontSize: 13, marginTop: 6 }}>Para publicar, use o cartão da rede em Publicação, logo abaixo.</p>}
             {msg && <p className="sub" style={{ fontSize: 13, marginTop: 8, wordBreak: 'break-all' }}>{msg}</p>}
           </div>
           <div>

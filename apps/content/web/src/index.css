@@ -423,6 +423,10 @@ input[type=datetime-local] { background: var(--fundo-2); border: 1px solid var(-
 .btn-pub:focus-visible { outline: none; box-shadow: var(--btn-foco); }
 .btn-pub.ver::after { background: rgba(60,207,142,.14); }
 .btn-pub.ver:hover { color: var(--ok) !important; }
+/* Três botões por rede (carrossel, post, reels), empilhados no rodapé do cartão */
+.pub-botoes { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.pub-botoes .btn-pub { margin-top: 0; }
+.btn-pub.sem-peca { opacity: .55; border-style: dashed; }
 .pub-motivo { font-size: 12px; color: var(--texto-3); margin-top: -8px; }
 @keyframes varre { 0% { transform-origin: left; transform: scaleX(0); } 50% { transform-origin: left; transform: scaleX(1); } 50.1% { transform-origin: right; } 100% { transform-origin: right; transform: scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .pub-rede, .pub-rede::before, .btn-pub::after, .btn-pub i { transition: none; animation: none; } }

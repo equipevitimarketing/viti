@@ -11,7 +11,6 @@ import CartaoVideo from '../components/Video'
 import { confirmar } from '../components/Confirmar'
 import { ListaLonga, TextoLongo } from '../components/TextoLongo'
 import Reagendar, { motivoSemReagendar } from '../components/Reagendar'
-import { useIntegracoes } from '../lib/integracoes'
 import BotaoInterromper from '../components/Interromper'
 
 const EM_ANDAMENTO = ['na_fila', 'gerando']
@@ -22,8 +21,6 @@ export default function ProducaoPagina({ contaId, comConfig = false }: { contaId
   const [reagendar, setReagendar] = useState(false)
 
   const carregar = useCallback(() => api<Producao>(`/api/producoes/${id}`).then(setP), [id])
-  // Integrações da empresa da produção: só aparece publicar onde ela já conectou.
-  const { d: integ } = useIntegracoes(p?.empresa?.id)
   useEffect(() => { carregar() }, [carregar])
 
   // Atualiza a cada 2 s enquanto alguma peça está sendo gerada.
@@ -114,8 +111,7 @@ export default function ProducaoPagina({ contaId, comConfig = false }: { contaId
       )}
 
       {video && video.status !== 'aguardando_video' && (
-        <CartaoVideo peca={video} podeAprovar={podeAprovar} aoMudar={carregar} integ={integ} comConfig={comConfig} empresaId={p.empresa?.id}
-          legendaAprovada={!legendas.find((l) => l.rede === 'instagram') || ['aprovada', 'publicada'].includes(legendas.find((l) => l.rede === 'instagram')!.status)} />
+        <CartaoVideo peca={video} podeAprovar={podeAprovar} aoMudar={carregar} />
       )}
       {video && video.status === 'aguardando_video' && (
         <div className="cartao peca">
@@ -124,7 +120,7 @@ export default function ProducaoPagina({ contaId, comConfig = false }: { contaId
         </div>
       )}
 
-      <Publicacao producao={p} carrossel={carrossel} artigo={artigo} legenda={legendas.find((l) => l.rede === 'instagram')} legendaLinkedin={legendas.find((l) => l.rede === 'linkedin')} aprovadas={aprovadas} total={pecasTexto.length} aoMudar={carregar} comConfig={comConfig} />
+      <Publicacao producao={p} carrossel={carrossel} video={video && video.status !== 'aguardando_video' ? video : undefined} artigo={artigo} legenda={legendas.find((l) => l.rede === 'instagram')} legendaLinkedin={legendas.find((l) => l.rede === 'linkedin')} aprovadas={aprovadas} total={pecasTexto.length} aoMudar={carregar} comConfig={comConfig} />
     </>
   )
 }
