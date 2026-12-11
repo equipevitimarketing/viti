@@ -4,6 +4,7 @@ import { IconeRede } from './IconeRede'
 import { gravarRascunho, lerRascunho } from '../lib/rascunho'
 import { confirmar } from './Confirmar'
 import AutoriaSite from './AutoriaSite'
+import RetratoSite from './RetratoSite'
 
 // Configuração do site do cliente para publicar artigos pelo cPanel.
 // Três passos curtos: 1) acesso (site, servidor, usuário e chave de API), 2) o que a plataforma encontrou, 3) pronto.
@@ -106,6 +107,7 @@ export default function SiteCpanel({ empresaId }: { empresaId: string }) {
           <button type="button" className="btn pequeno" onClick={desconectar}>Desconectar</button>
         </div>}
         <AutoriaSite empresaId={empresaId} />
+        <RetratoSite empresaId={empresaId} podeEditar={e.podeEditar} />
       </div>
     )
   }

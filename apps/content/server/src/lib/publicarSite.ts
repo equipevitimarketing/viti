@@ -9,6 +9,7 @@ import {
   aplicarItemBlog, aplicarRotaHtaccess, aplicarSitemap, caminhoValido, datasDeHoje, escHtml, limparPasta, montarPagina,
   ErroSite, mioloDoModelo, rotasDoBloco, slugValido, urlsDoSitemap, type DadosArtigo,
 } from "./site.js";
+import { chamadaForaDoTema, consultarRetrato, trocarRelacionados, type Conflito, type Retrato } from "./retrato.js";
 
 export type ConfigSite = {
   cpanel: { host: string; porta: number; usuario: string };
@@ -26,7 +27,11 @@ export type ConfigSite = {
 };
 
 export type Etapa = { nome: string; ok: boolean | null; detalhe?: string };
-export type Plano = { url: string; arquivo: string; rota: string | null; sitemap: boolean; blog: boolean; capa: string | null; avisos: string[]; autor?: string | null; chamada?: string | null };
+export type Plano = {
+  url: string; arquivo: string; rota: string | null; sitemap: boolean; blog: boolean; capa: string | null; avisos: string[]; autor?: string | null; chamada?: string | null;
+  // Do retrato do site: páginas com assunto parecido, links do "Leia também" e arquivos que a publicação toca.
+  conflitos?: Conflito[]; relacionados?: string[]; arquivosAfetados?: string[];
+};
 
 export class ErroPublicacao extends Error {
   constructor(msg: string, public etapas: Etapa[], public restaurado: boolean) { super(msg); }
@@ -86,6 +91,8 @@ export async function publicarArtigo(opcoes: {
   simular?: boolean; aoAvancar?: (etapas: Etapa[]) => void;
   // Autor e chamada escolhidos (undefined = mantém os blocos do modelo como estão).
   autoria?: { autor: Autor | null; chamada: Chamada | null; fotoAutor?: { nome: string; dados: Buffer; mime: string } | null };
+  // Retrato do site (o mais recente): confere canibalização e troca o "Leia também" herdado do modelo.
+  retrato?: Retrato | null;
 }): Promise<{ url: string; etapas: Etapa[]; plano: Plano }> {
   const { cfg, artigo } = opcoes;
   const etapas: Etapa[] = [];
@@ -175,11 +182,26 @@ export async function publicarArtigo(opcoes: {
     const fa = opcoes.autoria?.fotoAutor ?? null;
     const pastaAutores = juntar(cfg.pastaImagens, "autores");
     const autorFinal = opcoes.autoria?.autor && fa ? { ...opcoes.autoria.autor, foto: `${dominio}/${pastaAutores}/${fa.nome}` } : opcoes.autoria?.autor ?? null;
-    const pagina = MARCA_VITI + "\n" + montarPagina(modelo.replace(MARCA_VITI + "\n", ""), artigo, {
+    let pagina = MARCA_VITI + "\n" + montarPagina(modelo.replace(MARCA_VITI + "\n", ""), artigo, {
       url, dominio, urlBlog: cfg.blog?.url ?? null, imagem: urlCapa, dataIso: datas.iso, dataTexto: datas.longa,
       autor: cfg.autor, nomeSite: cfg.nomeSite, palavraChave: opcoes.palavraChave, avisos,
       autoria: opcoes.autoria ? { autor: autorFinal, chamada: opcoes.autoria.chamada } : undefined,
     });
+    // Retrato do site: o "Leia também" do modelo é de outro artigo; vira páginas do mesmo assunto que existem no ar.
+    const consulta = opcoes.retrato
+      ? consultarRetrato(opcoes.retrato, { titulo: artigo.titulo, palavraChave: opcoes.palavraChave, slug }, { rota: cfg.rota, pastaArtigos: cfg.pastaArtigos, blogArquivo: cfg.blog?.arquivo ?? null, sitemap: cfg.sitemap })
+      : null;
+    if (consulta) {
+      avisos.push(...consulta.avisos.filter((a) => !a.startsWith("O endereço")));
+      const rel = trocarRelacionados(pagina, consulta.links);
+      if (rel.trocou) pagina = rel.pagina;
+      else if (/<section\b[^>]*class=["'][^"']*\brelated\b/i.test(pagina)) avisos.push("O bloco Leia também ficou como no modelo: nenhuma página do mesmo assunto no retrato do site.");
+    } else if (/<section\b[^>]*class=["'][^"']*\brelated\b/i.test(pagina)) {
+      avisos.push("Sem retrato do site: o bloco Leia também saiu igual ao do modelo (links de outro artigo). Gere o retrato em Configurações > Site / blog.");
+    }
+    const chamadaFinal = /<section\b[^>]*class=["'][^"']*\bfinal-cta\b[^>]*>[\s\S]*?<h2\b[^>]*>([\s\S]*?)<\/h2>/i.exec(pagina)?.[1]?.replace(/<[^>]+>/g, "").trim() ?? null;
+    if (chamadaForaDoTema(chamadaFinal, { titulo: artigo.titulo, palavraChave: opcoes.palavraChave, texto: artigo.html.replace(/<[^>]+>/g, " ") }))
+      avisos.push(`A chamada final "${chamadaFinal}" parece ser de outro assunto. Escolha a chamada certa em Autor e chamada antes de publicar.`);
     const rota = cfg.rota === "htaccess" ? { slug, destino: `/${juntar(limparPasta(cfg.pastaArtigos), `${slug}.html`)}` } : null;
     const novoHt = rota ? aplicarRotaHtaccess(htaccess ?? "", rota) : null;
     const novoSm = sitemap !== null ? aplicarSitemap(sitemap, url, datas.iso) : null;
@@ -192,6 +214,7 @@ export async function publicarArtigo(opcoes: {
       url, arquivo: destinoArtigo.replace(raiz, "") || destinoArtigo, rota: rota ? `RewriteRule ^${slug}/?$ ${rota.destino} [L]` : null,
       sitemap: !!novoSm?.mudou, blog: !!novoBlog?.mudou, capa: urlCapa, avisos,
       autor: autorFinal?.nome ?? cfg.autor ?? null, chamada: opcoes.autoria ? (opcoes.autoria.chamada?.titulo ?? null) : undefined,
+      conflitos: consulta?.conflitos, relacionados: consulta?.links.slice(0, 3).map((l) => l.url), arquivosAfetados: consulta?.arquivos,
     };
     marcar("Montar a página e as listas", true, `${Math.round(pagina.length / 1024)} KB`);
     if (opcoes.simular) return { url, etapas, plano };

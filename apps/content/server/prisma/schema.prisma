@@ -175,3 +175,19 @@ model Publicacao {
   @@index([producaoId])
   @@index([pecaId, rede])
 }
+
+// Retrato do site do cliente: páginas, artigos, temas, arquivos e links que já existem no ar.
+// Consultado antes de cada artigo novo (evitar canibalização, linkar só o que existe, saber quais arquivos mudam).
+// Cada geração é uma linha nova; vale a mais recente.
+model RetratoSite {
+  id        String   @id @default(cuid())
+  empresaId String
+  dominio   String
+  // { versao, dominio, geradoEm, paginas: [...], rotas: [...], avisos: [...] } (lib/retrato.ts)
+  dados     Json
+  paginas   Int
+  geradoPor String?
+  geradoEm  DateTime @default(now())
+
+  @@index([empresaId, geradoEm])
+}
