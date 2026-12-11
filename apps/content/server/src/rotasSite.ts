@@ -15,6 +15,8 @@ import path from "node:path";
 import { DADOS_DIR } from "./lib/marca.js";
 import { Cpanel } from "./lib/cpanel.js";
 import { arquivoDoPrimeiroArtigo } from "./lib/publicarSite.js";
+import { gerarRetrato } from "./lib/retratoSite.js";
+import { consultarRetrato, retratoEmMarkdown, type Retrato } from "./lib/retrato.js";
 import { autorEscolhido, chamadaEscolhida, extrairAutoria, validarAutoria, type Autoria, type OpcoesSite } from "./lib/autoria.js";
 
 const URL_OPC = z.string().trim().max(500).nullable().default(null).transform((x) => x || null);
@@ -253,6 +255,65 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
     return { ok: true };
   });
 
+  // --- Retrato do site: o que já está no ar, para consultar antes de cada artigo novo ---
+  const ultimoRetrato = async (empresaId: string) => {
+    const r = await db.retratoSite.findFirst({ where: { empresaId }, orderBy: { geradoEm: "desc" } });
+    return r ? { ...r, dados: r.dados as unknown as Retrato } : null;
+  };
+  const gerando = new Set<string>();
+  async function atualizarRetrato(empresaId: string, usuarioId: string | null) {
+    const c = await contaSite(empresaId);
+    const cfg = (c?.dados ?? null) as ConfigSite | null;
+    if (!cfg?.dominio) throw new ErroCpanel("Configure o site primeiro (Configurações > Site / blog).");
+    if (gerando.has(empresaId)) throw new ErroCpanel("O retrato deste site já está sendo gerado. Aguarde.");
+    gerando.add(empresaId);
+    try {
+      // Com o cPanel: lê o .htaccess (qual arquivo serve cada endereço) e o sitemap direto do servidor. Só leitura.
+      let htaccess: string | null = null, sitemapXml: string | null = null;
+      if (c?.tokenCifrado && cfg.cpanel) {
+        try {
+          const cp = new Cpanel({ ...cfg.cpanel, token: (JSON.parse(decifrar(c.tokenCifrado)) as { token: string }).token });
+          const ler = (rel: string) => { const p = `${cfg.raiz.replace(/\/+$/, "")}/${rel}`; const i = p.lastIndexOf("/"); return cp.ler(p.slice(0, i), p.slice(i + 1)); };
+          [htaccess, sitemapXml] = await Promise.all([ler(".htaccess"), cfg.sitemap ? ler(cfg.sitemap) : Promise.resolve(null)]);
+        } catch { /* sem cPanel agora: segue só pelo que é público */ }
+      }
+      const retrato = await gerarRetrato({ dominio: cfg.dominio, htaccess, sitemapXml, extras: cfg.blog?.url ? [cfg.blog.url] : [] });
+      return await db.retratoSite.create({ data: { empresaId, dominio: retrato.dominio, dados: retrato as object, paginas: retrato.paginas.length, geradoPor: usuarioId } });
+    } finally {
+      gerando.delete(empresaId);
+    }
+  }
+
+  app.get("/api/site/:empresaId/retrato", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+    const r = await ultimoRetrato(empresaId);
+    if ((req.query as { formato?: string }).formato === "md") return rep.type("text/markdown; charset=utf-8").send(r ? retratoEmMarkdown(r.dados) : "Sem retrato ainda.");
+    return { retrato: r ? r.dados : null, geradoEm: r?.geradoEm ?? null, gerando: gerando.has(empresaId) };
+  });
+  app.post("/api/site/:empresaId/retrato", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+    if (!deps.podeEditarMarca(req.user, empresaId)) return rep.code(403).send({ erro: "Seu perfil não permite esta ação" });
+    try {
+      const r = await atualizarRetrato(empresaId, req.user.id);
+      return { retrato: r.dados, geradoEm: r.geradoEm };
+    } catch (e) {
+      if (e instanceof ErroCpanel) return rep.code(409).send({ erro: e.message });
+      throw e;
+    }
+  });
+  // Antes de produzir: o tema/título/slug bate com algo que já existe? Quais links internos usar?
+  app.post("/api/site/:empresaId/retrato/consultar", { preHandler: exigeLogin }, async (req, rep) => {
+    const { empresaId } = req.params as { empresaId: string };
+    if (!podeAcessarEmpresa(req.user, empresaId)) return rep.code(404).send({ erro: "Cliente não encontrado" });
+    const b = z.object({ titulo: z.string().trim().min(1).max(300), palavraChave: z.string().trim().max(200).nullable().optional(), slug: z.string().trim().max(120).nullable().optional() }).parse(req.body);
+    const r = await ultimoRetrato(empresaId);
+    if (!r) return rep.code(409).send({ erro: "Gere o retrato do site primeiro (Configurações > Site / blog)." });
+    const cfg = ((await contaSite(empresaId))?.dados ?? null) as ConfigSite | null;
+    return { geradoEm: r.geradoEm, ...consultarRetrato(r.dados, b, cfg ? { rota: cfg.rota, pastaArtigos: cfg.pastaArtigos, blogArquivo: cfg.blog?.arquivo ?? null, sitemap: cfg.sitemap } : undefined) };
+  });
+
   // Publica (ou simula, com ?simular=1) o artigo aprovado. Corpo multipart com a capa em JPEG (opcional).
   const emAndamento = new Set<string>();
   app.post("/api/pecas/:id/publicar-site", { preHandler: exigeLogin }, async (req, rep) => {
@@ -299,9 +360,11 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
       autoria = { autor, chamada: chamadaEscolhida(cadastro, o), fotoAutor };
     }
 
+    const retrato = (await ultimoRetrato(empresaId))?.dados ?? null;
+
     if (simular) {
       try {
-        const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, simular: true, autoria });
+        const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, simular: true, autoria, retrato });
         return { ok: true, simulacao: true, ...r };
       } catch (e) {
         if (e instanceof ErroPublicacao) return rep.code(422).send({ erro: e.message, etapas: e.etapas });
@@ -317,11 +380,13 @@ export function registrarSite(app: FastifyInstance, deps: Deps) {
     const pub = await db.publicacao.create({ data: { producaoId: peca.producaoId, pecaId: peca.id, rede: "site", status: "publicando", usuarioId: req.user.id, etapas: [] } });
     const salvarEtapas = (etapas: Etapa[]) => { db.publicacao.update({ where: { id: pub.id }, data: { etapas: etapas as object[] } }).catch(() => {}); };
     try {
-      const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, aoAvancar: salvarEtapas, autoria });
+      const r = await publicarArtigo({ cfg, token, artigo, capa, palavraChave, corMarca: cor, aoAvancar: salvarEtapas, autoria, retrato });
       await db.publicacao.update({ where: { id: pub.id }, data: { status: "publicada", link: r.url, etapas: r.etapas as object[], externoId: r.plano.arquivo } });
       await db.peca.update({ where: { id: peca.id }, data: { status: "publicada" } });
       await atualizarStatusProducao(peca.producaoId);
       req.log.info({ pecaId: peca.id, url: r.url, etapas: r.etapas }, "artigo publicado no site");
+      // O site mudou: o retrato é refeito em segundo plano para o próximo artigo já contar com este.
+      atualizarRetrato(empresaId, null).catch((e) => req.log.warn({ empresaId, erro: (e as Error).message }, "retrato do site não foi atualizado"));
       return { ok: true, link: r.url, etapas: r.etapas, avisos: r.plano.avisos };
     } catch (e) {
       const erro = (e as Error).message;

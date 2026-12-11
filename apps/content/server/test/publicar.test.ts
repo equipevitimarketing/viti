@@ -168,3 +168,26 @@ test("chave recusada pelo cPanel: mensagem clara", async () => {
   globalThis.fetch = (async (u: string | URL, i?: RequestInit) => (String(u).includes(":2083") ? new Response("", { status: 401 }) : f(u, i))) as typeof fetch;
   await assert.rejects(publicarArtigo({ cfg, token: "TOKEN", artigo, capa: null }), /recusou o usuário ou a chave/);
 });
+
+test("com retrato do site: Leia também vira páginas do mesmo assunto e o plano mostra conflitos e arquivos", async () => {
+  const { analisarPagina, montarRetrato } = await import("../src/lib/retrato.js");
+  const pag = (t: string, kw: string) => `<html><head><title>${t}</title><meta name="keywords" content="${kw}"><meta name="description" content="Sobre ${t}."><meta property="og:type" content="article"></head><body><article><h1>${t}</h1></article></body></html>`;
+  const retrato = montarRetrato({ dominio: SITE, paginas: [
+    analisarPagina(`${SITE}/vender-mais-com-ia`, pag("Como vender mais com IA no WhatsApp", "vender mais com ia")),
+    analisarPagina(`${SITE}/crm-com-ia`, pag("CRM com IA para vender mais", "crm com ia")),
+    analisarPagina(`${SITE}/marketing-juridico`, pag("Marketing jurídico", "marketing jurídico")),
+  ] });
+  const r = await publicarArtigo({ cfg, token: "TOKEN", artigo, capa: null, palavraChave: "vender mais com ia", retrato });
+  const html = arquivos.get(`${RAIZ}/lp/como-vender-mais-com-ia.html`)!;
+  const rel = html.slice(html.indexOf('<section class="related"'), html.indexOf("</section>", html.indexOf('<section class="related"')));
+  assert.ok(rel.includes(`${SITE}/vender-mais-com-ia`) && rel.includes(`${SITE}/crm-com-ia`), rel);
+  assert.ok(!rel.includes("marketing-juridico"));
+  assert.equal(r.plano.conflitos?.[0]?.url, `${SITE}/vender-mais-com-ia`);
+  assert.ok(r.plano.avisos.some((a) => a.includes("canibalização")));
+  assert.ok(r.plano.arquivosAfetados?.some((a) => a.startsWith("lp/como-vender-mais-com-ia.html")));
+});
+
+test("sem retrato: avisa que o Leia também saiu igual ao do modelo", async () => {
+  const r = await publicarArtigo({ cfg, token: "TOKEN", artigo, capa: null, simular: true });
+  assert.ok(r.plano.avisos.some((a) => a.includes("Sem retrato do site")));
+});

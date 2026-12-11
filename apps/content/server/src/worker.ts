@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { Worker } from "bullmq";
 import { db } from "./lib/db.js";
+import { blocoRetratoParaPedido, type Consulta, type Retrato } from "./lib/retrato.js";
 import { coreDb } from "@viti/core";
 import { atualizarStatusProducao } from "./lib/status.js";
 import { conexao, filaGeracao, type TarefaGeracao } from "./lib/fila.js";
@@ -31,6 +32,12 @@ async function carregarCliente(empresaId: string) {
   return { ...empresa, ...marca } as unknown as Cliente & { aprovacao: string };
 }
 
+// Retrato mais recente do site do cliente, em texto para o pedido. Sem retrato, nada muda.
+async function blocoDoSite(empresaId: string, c: Consulta) {
+  const r = await db.retratoSite.findFirst({ where: { empresaId }, orderBy: { geradoEm: "desc" } }).catch(() => null);
+  return r ? `\n${blocoRetratoParaPedido(r.dados as unknown as Retrato, c)}` : "";
+}
+
 async function rodarEstrategia(producaoId: string) {
   const p = await db.producao.findUniqueOrThrow({ where: { id: producaoId }, include: { pecas: true } });
   // Reagendada para mais tarde depois que esta tarefa saiu da espera: a tarefa nova cuida dela.
@@ -43,7 +50,9 @@ async function rodarEstrategia(producaoId: string) {
     estrategia = estrategiaDemo;
   } else {
     const anexos = await anexosParaGeracao(p.id, p.instrucoes);
-    estrategia = await gerarEstruturado(Estrategia, comAnexos(anexos.blocos, pedidoEstrategia(cliente, p)), await modeloPara(p.empresaId, "texto"));
+    // Com artigo: a estratégia já nasce sabendo o que o site do cliente tem (não repete tema nem slug).
+    const site = p.pecas.some((x) => x.tipo === "artigo") ? await blocoDoSite(p.empresaId, { titulo: p.tema }) : "";
+    estrategia = await gerarEstruturado(Estrategia, comAnexos(anexos.blocos, pedidoEstrategia(cliente, p) + site), await modeloPara(p.empresaId, "texto"));
   }
   await db.producao.update({ where: { id: p.id }, data: { estrategia, titulo: estrategia.titulo } });
   const temArtigo = p.pecas.some((x) => x.tipo === "artigo");
@@ -106,7 +115,8 @@ async function rodarPeca(pecaId: string, tarefa?: string) {
       const modelo = ((peca.conteudo as { modelo?: ModeloCarrossel } | null)?.modelo) ?? "editorial";
       comFotos.linhaEditorial = { ...(comFotos.linhaEditorial ?? {}), carrossel: { ...(comFotos.linhaEditorial?.carrossel ?? {}), modelo } };
     }
-    const pedido = pedidoPeca(peca.tipo, peca.rede, comFotos, p, estrategia, peca.conteudo, ajustes, peca.refazer);
+    const pedido = pedidoPeca(peca.tipo, peca.rede, comFotos, p, estrategia, peca.conteudo, ajustes, peca.refazer)
+      + (peca.tipo === "artigo" ? await blocoDoSite(p.empresaId, { titulo: estrategia.titulo, palavraChave: estrategia.palavraChave, slug: estrategia.slug }) : "");
     const comCapa = peca.tipo === "carrossel" && capaComPessoa(modeloCarrossel(comFotos));
     const esquema = peca.tipo === "artigo" ? Artigo : peca.tipo === "carrossel" ? (comCapa ? CarrosselComCapa : Carrossel) : Legenda;
     conteudo = await gerarEstruturado(esquema, comAnexos(anexos.blocos, pedido), await modeloPara(p.empresaId, "texto"));
