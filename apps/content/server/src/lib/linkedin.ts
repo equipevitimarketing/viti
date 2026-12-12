@@ -1,7 +1,8 @@
 import { PDFDocument } from "pdf-lib";
 
 // LinkedIn (Community Management API): Páginas que a pessoa administra e post na Página.
-const VERSAO = () => process.env.LINKEDIN_VERSION ?? "202511";
+// Cada versão vale cerca de 1 ano; 202511 já saiu do ar. Trocar pelo .env (LINKEDIN_VERSION) sem novo deploy.
+export const VERSAO = () => process.env.LINKEDIN_VERSION?.trim() || "202605";
 const cab = (token: string, extra: Record<string, string> = {}) => ({
   Authorization: `Bearer ${token}`, "LinkedIn-Version": VERSAO(), "X-Restli-Protocol-Version": "2.0.0", ...extra,
 });
@@ -14,6 +15,15 @@ async function li<T = any>(caminho: string, token: string, init: RequestInit = {
   const dados = (texto ? JSON.parse(texto) : {}) as any;
   if (!r.ok) throw new Error(`LinkedIn: ${dados.message ?? `erro ${r.status}`}`);
   return { dados, resp: r };
+}
+
+// Renova o token (60 dias) com o refresh token (1 ano), quando o LinkedIn entrega um ao app.
+export async function renovarLinkedin(renovar: string) {
+  const corpo = new URLSearchParams({ grant_type: "refresh_token", refresh_token: renovar, client_id: process.env.LINKEDIN_CLIENT_ID ?? "", client_secret: process.env.LINKEDIN_CLIENT_SECRET ?? "" });
+  const r = await fetch("https://www.linkedin.com/oauth/v2/accessToken", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corpo }).catch(() => null);
+  const d = (await r?.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; refresh_token?: string } | undefined;
+  if (!r?.ok || !d?.access_token) return null;
+  return { token: d.access_token, renovar: d.refresh_token ?? renovar, expiraEm: d.expires_in ? new Date(Date.now() + d.expires_in * 1000) : null };
 }
 
 export type PaginaLinkedin = { id: string; nome: string; foto: string | null };
