@@ -1,3 +1,4 @@
+import { VERSAO as versaoLinkedin } from "./linkedin.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 // Redes que o cliente pode marcar na configuração.
@@ -103,7 +104,7 @@ export async function dadosDaConta(p: Provedor, token: string): Promise<Record<s
     }
     if (p === "linkedin") {
       // Páginas que a pessoa administra (o post sai como a Página, urn:li:organization:<id>).
-      const h = { Authorization: `Bearer ${token}`, "LinkedIn-Version": process.env.LINKEDIN_VERSION ?? "202511", "X-Restli-Protocol-Version": "2.0.0" };
+      const h = { Authorization: `Bearer ${token}`, "LinkedIn-Version": versaoLinkedin(), "X-Restli-Protocol-Version": "2.0.0" };
       const r = await fetch("https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED", { headers: h });
       const d = (await r.json()) as { elements?: { organization: string }[] };
       const orgs = (d.elements ?? []).map((x) => x.organization);

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { registrarContas, exigeLogin, coreDb, escopoEmpresa, podeAcessarEmpresa, podeAprovar, ehEquipe, type Sessao } from "@viti/core";
 import { DADOS_DIR, IMAGENS, LIMITE_ARQUIVO, LIMITE_IMAGEM, PAPEIS, pastaMarca, pastaProducao } from "./lib/marca.js";
 import { IDS_MODELOS, MODELOS } from "./lib/modelos.js";
-import { paginasLinkedin, pdfDosSlides, publicarLinkedin, textoLinkedin } from "./lib/linkedin.js";
+import { paginasLinkedin, pdfDosSlides, publicarLinkedin, renovarLinkedin, textoLinkedin } from "./lib/linkedin.js";
 import { contaInstagram, contasMeta, lerSignedRequest, paginaMeta, paginasMeta, publicarFacebook, publicarInstagram, publicarReelInstagram, publicarVideoFacebook, renovarInstagram, type Via } from "./lib/meta.js";
 import { conta as contaHeygen, listarAvatares, listarVozes } from "./video/heygen.js";
 import { SEM_ESCOLHA, credencialDaEmpresa, limparEscolhasSemConexao } from "./video/credencial.js";
@@ -637,10 +637,19 @@ app.get("/publico/:pasta/:arquivo", async (req, rep) => {
 async function credencialLinkedin(empresaId: string) {
   const conta = await db.redeConta.findUnique({ where: { empresaId_rede: { empresaId, rede: "linkedin" } } });
   if (!conta || conta.status !== "conectada" || !conta.tokenCifrado) throw new Error("Conecte o LinkedIn em Configurações, passo 2.");
-  if (conta.expiraEm && conta.expiraEm < new Date()) throw new Error("A conexão com o LinkedIn venceu (dura 60 dias). Clique em Reconectar em Configurações, passo 2.");
   const paginaId = (conta.dados as { paginaId?: string } | null)?.paginaId;
   if (!paginaId) throw new Error("Escolha a Página do LinkedIn em Configurações, passo 2.");
-  return { paginaId, token: (JSON.parse(decifrar(conta.tokenCifrado)) as { token: string }).token };
+  const seg = JSON.parse(decifrar(conta.tokenCifrado)) as { token: string; renovar?: string | null };
+  // Faltando menos de 10 dias (ou já vencido), renova sozinho se o LinkedIn deu refresh token.
+  if (conta.expiraEm && conta.expiraEm.getTime() - Date.now() < 10 * 864e5 && seg.renovar) {
+    const n = await renovarLinkedin(seg.renovar);
+    if (n) {
+      await db.redeConta.update({ where: { id: conta.id }, data: { tokenCifrado: cifrar(JSON.stringify({ token: n.token, renovar: n.renovar })), expiraEm: n.expiraEm } });
+      return { paginaId, token: n.token };
+    }
+  }
+  if (conta.expiraEm && conta.expiraEm < new Date()) throw new Error("A conexão com o LinkedIn venceu (dura 60 dias). Clique em Reconectar em Configurações, passo 2.");
+  return { paginaId, token: seg.token };
 }
 
 async function credencialMeta(empresaId: string, rede: "instagram" | "facebook"): Promise<{ id: string; token: string; igId: string | null; via: Via }> {
