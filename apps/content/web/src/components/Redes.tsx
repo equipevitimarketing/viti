@@ -202,8 +202,8 @@ export default function Redes({ empresaId, eRoot = false, aoSalvar }: { empresaI
                       <div className="integ-nome">
                         <strong>{x.nome}</strong>
                         {x.fornecedor && <small>via {x.fornecedor}</small>}
+                        <span className={`integ-estado ${e.classe}`}>{e.rotulo}</span>
                       </div>
-                      <span className={`integ-estado ${e.classe}`}>{e.rotulo}</span>
                     </div>
                     <p className="integ-desc">{x.descricao}</p>
                     <div className="integ-recursos">{x.recursos.map((t) => <span key={t}>{t}</span>)}</div>
